@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 32" fill="none">
+  <rect x="0" y="2" width="28" height="28" rx="7" fill="#18181B"/>
+  <circle cx="14" cy="16" r="7" stroke="#FAFAFA" stroke-width="2.25"/>
+  <circle cx="14" cy="16" r="2.25" fill="#FAFAFA"/>
+  <text x="38" y="21.5" fill="#18181B" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.02em">OvertCMS</text>
+  <text x="122" y="21.5" fill="#71717A" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="500">Core</text>
+</svg>

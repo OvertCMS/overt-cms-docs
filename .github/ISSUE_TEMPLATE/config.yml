@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability
+    url: https://github.com/OvertCMS/overt-cms-docs/security/advisories/new
+    about: Privately report security vulnerabilities per SECURITY.md (do not open a public issue).
+  - name: OvertCMS Core Bug or Feature
+    url: https://github.com/OvertCMS/overt-cms-core/issues
+    about: Report engine bugs or request features in overt-cms-core.

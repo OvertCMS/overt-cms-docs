@@ -1,0 +1,94 @@
+name: Docs CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Docs & OpenAPI Specs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate docs.json, MDX frontmatter, and OpenAPI 3.1 specs
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+
+          root = pathlib.Path(".")
+          errors = []
+
+          # 1. Validate docs.json and verify every referenced page exists as .mdx
+          docs_cfg = json.loads((root / "docs.json").read_text(encoding="utf-8"))
+          nav_pages = []
+          def collect_pages(node):
+              if isinstance(node, list):
+                  for item in node:
+                      collect_pages(item)
+              elif isinstance(node, dict):
+                  for k, v in node.items():
+                      if k == "pages" and isinstance(v, list):
+                          for p in v:
+                              if isinstance(p, str):
+                                  nav_pages.append(p)
+                              else:
+                                  collect_pages(p)
+                      else:
+                          collect_pages(v)
+          collect_pages(docs_cfg.get("navigation", {}))
+          if not nav_pages:
+              errors.append("docs.json navigation contains no pages")
+          for slug in nav_pages:
+              if slug.startswith("openapi/"):
+                  continue
+              p = root / f"{slug}.mdx"
+              if not p.is_file():
+                  errors.append(f"docs.json references missing page: {slug}.mdx")
+
+          # 2. Validate every .mdx file has YAML frontmatter with title and description
+          mdx_files = sorted(root.rglob("*.mdx"))
+          if not mdx_files:
+              errors.append("no .mdx files found")
+          for mdx in mdx_files:
+              text = mdx.read_text(encoding="utf-8")
+              if not text.startswith("---\n"):
+                  errors.append(f"{mdx}: missing YAML frontmatter")
+                  continue
+              end = text.find("\n---", 4)
+              if end == -1:
+                  errors.append(f"{mdx}: unterminated YAML frontmatter")
+                  continue
+              fm = text[4:end]
+              if "title:" not in fm:
+                  errors.append(f"{mdx}: frontmatter missing title")
+              if "description:" not in fm:
+                  errors.append(f"{mdx}: frontmatter missing description")
+
+          # 3. Validate all OpenAPI 3.1 specs
+          for spec_name in ("delivery.json", "agent.json", "admin.json"):
+              sp = root / "openapi" / spec_name
+              if not sp.is_file():
+                  errors.append(f"missing OpenAPI spec: {sp}")
+                  continue
+              spec = json.loads(sp.read_text(encoding="utf-8"))
+              if not str(spec.get("openapi", "")).startswith("3.1"):
+                  errors.append(f"{sp}: expected openapi 3.1.x, got {spec.get('openapi')!r}")
+              if not spec.get("paths"):
+                  errors.append(f"{sp}: paths object is empty")
+
+          if errors:
+              for e in errors:
+                  print(f"::error::{e}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Validated {len(nav_pages)} navigation entries, {len(mdx_files)} MDX pages, and 3 OpenAPI 3.1 specs.")
+          PY

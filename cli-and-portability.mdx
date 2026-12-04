@@ -1,0 +1,283 @@
+---
+title: "CLI, Schema GitOps, Codegen & Backups"
+sidebarTitle: "CLI, GitOps & Backups"
+description: "Complete overtcms CLI reference: declarative schema pull/diff/apply GitOps, TypeScript codegen, field reindexing, secret rotation, break-glass password reset, and secret-free portable NDJSON site backups."
+---
+
+OvertCMS ships everything in a single **`overtcms` CLI** binary—covering server runtime, declarative GitOps schema synchronization, TypeScript client type generation, index rebuilds, zero-downtime secret rotation, and secret-free portable NDJSON site backups (including SQLite-to-PostgreSQL migrations).
+
+## Export & Import from the Admin UI or HTTP API
+
+You do not need SSH access to back up or restore a site. Site administrators (`site:manage` capability) can export and import directly over HTTP:
+
+- **In the Admin UI**: Go to **Settings → Backup & Import** to download a `.ndjson` archive, upload a backup for a **Dry-Run Validation Preview**, and apply the live import (protected by Step-Up MFA when MFA is enrolled).
+- **Via Admin HTTP API**:
+  - **Export**: `GET /admin-api/v1/sites/{siteSlug}/export` — Streams a secret-free `application/x-ndjson` archive (`<siteSlug>-export.ndjson`).
+  - **Dry-run validate**: `POST /admin-api/v1/sites/{siteSlug}/import?dryRun=true` — Accepts raw NDJSON or `multipart/form-data` (`file` field, up to 64 MiB) and returns `{ valid, summary }` without touching the database.
+  - **Apply live import**: `POST /admin-api/v1/sites/{siteSlug}/import?dryRun=false` — Validates and applies the archive (requires fresh Step-Up MFA if enrolled).
+
+---
+
+## CLI Subcommands
+
+```text
+Usage:
+  overtcms <command> [flags]
+
+Commands:
+  serve           Run migrations, bootstrap default site, and start configured HTTP/worker planes
+  migrate         Run database migrations and exit
+  export          Export a site's schema, media metadata, entries, and redirects as portable NDJSON
+  import          Import a portable NDJSON archive into a site (supports --dry-run)
+  reset-password  Break-glass password (and optional MFA) reset for a local user
+  rotate-secrets  Re-encrypt TOTP and webhook secrets from OVERTCMS_PREVIOUS_SECRET_KEY to OVERTCMS_SECRET_KEY
+  codegen         Generate TypeScript types from a site schema (file, remote URL, or local DB)
+  schema          Declarative GitOps schema sync: pull, diff, or apply a JSON schema file
+  reindex         Rebuild entry field indexes (including _blocks) for a site
+  version         Print version and runtime build information
+```
+
+<Note>
+  **Flag & file safety:** Every CLI command supports `--` flag termination and writes output files (`--out`) atomically via temporary files (`0600` permissions) renamed into place on completion. Read-only subcommands (`export`, `schema pull`, `schema diff`, `codegen`) open existing local databases without running migrations or creating empty database files.
+</Note>
+
+### `overtcms serve`
+
+Runs pending database migrations, idempotently bootstraps the default organization and site, and starts all configured HTTP listeners, optional dedicated Prometheus metrics listener (`--metrics-bind`), and/or the async Worker plane. Handles `SIGINT` and `SIGTERM` with optional pre-drain readiness delay (`--shutdown-pre-drain-delay`) and a 15-second graceful shutdown drain timeout.
+
+```bash
+overtcms serve --db-driver=postgres --db-dsn="$OVERTCMS_DB_DSN" --planes=delivery,agent
+```
+
+### `overtcms migrate`
+
+Applies all database migrations for the configured driver (`sqlite` or `postgres`) and exits `0` on success. Useful as a Kubernetes init container or CI/CD pre-deploy release step before rolling out new replicas.
+
+```bash
+overtcms migrate --db-driver=postgres --db-dsn="$OVERTCMS_DB_DSN"
+```
+
+### `overtcms schema` (Declarative GitOps Schema Sync)
+
+Manage your site's PostTypes and reusable Components as version-controlled JSON in Git. Works either directly against a running OvertCMS Agent Plane (`--url` + `--api-key` or `OVERTCMS_URL` + `OVERTCMS_API_KEY`) or against a local database via standard DB flags.
+
+```text
+Usage:
+  overtcms schema <pull|diff|apply> [flags]
+```
+
+| Flag | Applies To | Description |
+| :--- | :--- | :--- |
+| `--url <base-url>` | `pull`, `diff`, `apply` | Target a running OvertCMS Agent Plane (fallback: `OVERTCMS_URL`). |
+| `--api-key <key>` | `pull`, `diff`, `apply` | Bearer API key for `--url` (fallback: `OVERTCMS_API_KEY`; `schema:read` for `pull`/`diff`, `schema:write` for `apply`). |
+| `--site <slug>` | `pull`, `diff`, `apply` | Target site slug (defaults to site's default slug). |
+| `--out <path>` | `pull` | Output JSON file path (`-` or omitted writes to stdout). |
+| `--file <path>` | `diff`, `apply` | Local declarative schema JSON file. |
+| `--dry-run` | `apply` | Compute and display the plan without performing any writes. |
+| `--allow-breaking` | `apply` | Explicitly confirm breaking schema changes or deletions. |
+| `--prune` | `diff`, `apply` | Include deletions for remote PostTypes/Components absent from `--file`. |
+| `--if-fingerprint <fp>` | `apply` | Guard `apply` against concurrent schema edits using exact fingerprint matching. |
+| `--json` | `diff`, `apply` | Emit machine-readable JSON plans/results for CI pipelines. |
+| `--exit-code` | `diff` | Exit with status **`2`** when drift is detected (ideal for CI drift checks). |
+
+```bash
+# 1. Pull your current site schema into Git
+overtcms schema pull --url=https://cms.example.com --api-key="$OVERTCMS_API_KEY" --out=overtcms.schema.json
+
+# 2. Check for drift in CI (exits 2 if remote differs from Git)
+overtcms schema diff --file=overtcms.schema.json --url=https://cms.example.com --exit-code
+
+# 3. Preview and apply changes safely
+overtcms schema apply --file=overtcms.schema.json --url=https://cms.example.com --dry-run
+overtcms schema apply --file=overtcms.schema.json --url=https://cms.example.com --allow-breaking
+```
+
+### `overtcms codegen` (TypeScript Client Type Generation)
+
+Generate zero-dependency, strict TypeScript interfaces and discriminated union types for every Component and PostType in your site—from an offline schema file, a live OvertCMS server, or a local database.
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--from-file <path>` | `""` | Read a `SiteSchemaContract` JSON file offline (such as one produced by `overtcms schema pull`). |
+| `--url <base-url>` | `""` | Fetch `GET /agent/v1/schema` from a running OvertCMS server (fallback: `OVERTCMS_URL`). |
+| `--api-key <key>` | `""` | Bearer API key for `--url` (fallback: `OVERTCMS_API_KEY`). |
+| `--site <slug>` | default site | Site slug when reading from a local database or multi-site server. |
+| `--lang <ts>` | `ts` | Target language (`ts` / TypeScript). |
+| `--out <path>` | stdout (`-`) | Output `.ts` file path. |
+| `--check` | `false` | CI drift gate: exit with status **`2`** if `--out` is missing or differs from freshly generated output. |
+| `--include-instructions` | `false` | Emit editorial field/model `instruction` text as sanitized JSDoc comments. |
+
+```bash
+# Generate TypeScript types from a declarative schema file or live server
+overtcms codegen --lang=ts --from-file=overtcms.schema.json --out=src/cms.types.ts
+
+# Fail CI with exit code 2 if generated types are out of sync
+overtcms codegen --lang=ts --url=https://cms.example.com --out=src/cms.types.ts --check
+```
+
+### `overtcms reindex`
+
+Rebuilds the `entry_field_indexes` table (including typed `filterable`/`sortable` field values and the `_blocks` component-usage index across `rich_html` and nested block fields) for a site. Schema mutations automatically schedule durable background reindexing via the Worker Plane; use `overtcms reindex` when you want an immediate synchronous CLI rebuild.
+
+```bash
+overtcms reindex --site=default --db-driver=postgres --db-dsn="$OVERTCMS_DB_DSN"
+```
+
+### `overtcms rotate-secrets`
+
+Re-encrypts all stored AES-256-GCM TOTP secrets, pending TOTP enrollments, and webhook signing secrets from `OVERTCMS_PREVIOUS_SECRET_KEY` to the current `OVERTCMS_SECRET_KEY` as part of zero-downtime rolling secret rotation. Supports `--json` for machine-readable output.
+
+```bash
+OVERTCMS_SECRET_KEY="$NEW_SECRET" OVERTCMS_PREVIOUS_SECRET_KEY="$OLD_SECRET" \
+  overtcms rotate-secrets --db-driver=postgres --db-dsn="$OVERTCMS_DB_DSN"
+```
+
+### `overtcms reset-password`
+
+Break-glass local CLI recovery for resetting a human operator's password (and optionally clearing enrolled TOTP/passkey MFA) and immediately revoking all active sessions:
+
+```bash
+overtcms reset-password --email=owner@example.com --clear-mfa --db-driver=sqlite --db-dsn=./.data/overtcms.db
+```
+
+Pass `--password <new-password>` to set an explicit password, or omit it to generate a one-time cryptographically random temporary password (supports `--json`).
+
+### `overtcms version`
+
+Prints the build version, Go toolchain version, OS, and CPU architecture:
+
+```bash
+overtcms version
+# overtcms 0.1.0-dev (go1.27.4, linux/amd64)
+```
+
+---
+
+## Portable NDJSON Export & Import
+
+OvertCMS Core uses a streaming, line-oriented **NDJSON** archive format (`overtcms-ndjson` v1) to migrate entire sites cleanly between environments—including cross-engine migrations from **SQLite to PostgreSQL** (or vice versa).
+
+### Zero-Secret Guarantee
+
+Exports are designed to be safely checked into backup buckets or shared between staging and production environments:
+
+<Note>
+  **Secrets and credentials are NEVER exported.** API keys, user accounts, Argon2id password hashes, refresh sessions, TOTP/WebAuthn MFA credentials, and webhook signing secrets are completely excluded from NDJSON archives.
+</Note>
+
+### Portable Flags
+
+Both `export` and `import` accept all standard [Configuration](/configuration) flags (`--db-driver`, `--db-dsn`, etc.) alongside these portable-specific flags:
+
+| Flag | Commands | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--site` | `export`, `import` | `OVERTCMS_DEFAULT_SITE_SLUG` (`default`) | Target site slug to export from or import into. |
+| `--out` | `export` | stdout (`-`) | Output file path. When writing to a file, logs go to stderr and the JSON `ExportSummary` prints to stdout. |
+| `--in` | `import` | stdin (`-`) | Input NDJSON file path. |
+| `--dry-run` | `import` | `false` | Validate the entire archive against the target site and print `ImportSummary` without performing any database writes. Exits non-zero if validation errors are found. |
+
+### Exporting a Site
+
+Export to a file (prints `ExportSummary` JSON to stdout):
+
+```bash
+overtcms export \
+  --site=default \
+  --out=backup-default.ndjson \
+  --db-driver=sqlite \
+  --db-dsn=./.data/overtcms.db
+```
+
+```json
+{
+  "siteSlug": "default",
+  "components": 4,
+  "postTypes": 3,
+  "media": 28,
+  "entries": 142,
+  "redirects": 7
+}
+```
+
+Or stream directly to stdout for piping or compression:
+
+```bash
+overtcms export --site=default | gzip > backup-default.ndjson.gz
+```
+
+Exports use keyset cursor pagination internally (never SQL `OFFSET`), streaming up to 10,000 pages per resource type in deterministic order.
+
+### Importing a Site (Dry-Run First)
+
+Always validate an archive with `--dry-run` before mutating a target database:
+
+```bash
+overtcms import \
+  --site=default \
+  --in=backup-default.ndjson \
+  --dry-run \
+  --db-driver=postgres \
+  --db-dsn="postgres://overtcms:pass@localhost:5432/overtcms?sslmode=disable"
+```
+
+Once `--dry-run` exits `0` with no `errors`, run the actual import:
+
+```bash
+overtcms import \
+  --site=default \
+  --in=backup-default.ndjson \
+  --db-driver=postgres \
+  --db-dsn="postgres://overtcms:pass@localhost:5432/overtcms?sslmode=disable"
+```
+
+```json
+{
+  "dryRun": false,
+  "siteSlug": "default",
+  "siteUpdated": true,
+  "components": 4,
+  "postTypes": 3,
+  "media": 28,
+  "entries": 142,
+  "redirects": 7
+}
+```
+
+### Cross-Engine Migration (SQLite to PostgreSQL)
+
+You can pipe an export directly from a local SQLite database into a PostgreSQL instance in one command:
+
+```bash
+overtcms export --db-driver=sqlite --db-dsn=./.data/overtcms.db \
+  | overtcms import --db-driver=postgres --db-dsn="postgres://overtcms:pass@localhost:5432/overtcms?sslmode=disable"
+```
+
+<Tip>
+  Remember that NDJSON exports include **media metadata** (`storageKey`, `sha256`, `mimeType`, dimensions, alt text), not raw binary files. Sync your local `./.data/media` directory or S3 bucket objects separately when moving between storage backends.
+</Tip>
+
+---
+
+## NDJSON Archive Format Specification
+
+Each line is a JSON envelope `{"type": "<recordType>", "data": { ... }}` emitted in dependency order:
+
+| Order | Record `type` | Contents |
+| :--- | :--- | :--- |
+| 1 | `header` | Format metadata (`format: "overtcms-ndjson"`, `formatVersion: 1`, `cmsVersion`, `siteSlug`, `exportedAt`). |
+| 2 | `site` | Secret-free site settings (`slug`, `name`, `baseUrl`, `timezone`, `defaultLocale`, `locales`, `instruction`, `visibility`, `agentWritesPaused`). |
+| 3 | `component` | Reusable Component definitions sorted lexicographically by slug. |
+| 4 | `post_type` | PostType schema definitions sorted lexicographically by slug. |
+| 5 | `media` | `MediaAsset` metadata records (paginated by cursor). |
+| 6 | `entry` | Full `Entry` records (including `draftData`, `publishedData`, status, version, locale, and trashed entries). |
+| 7 | `redirect` | 301 redirect rules (`fromPath`, `toPath`, `entryId`, `statusCode`). |
+
+### Pre-Flight Validation & Safety Limits
+
+Before applying a single write during `import`, OvertCMS Core parses and validates the entire archive in memory:
+
+- **Hard limits**: maximum **64 MiB** per NDJSON line (`maxImportLineBytes`) and **100,000 total records** per archive (`maxImportRecords`).
+- **Media safety**: validates every `storageKey` (preventing path traversal), verifies `mimeType` against the strict allowlist, and automatically remaps SHA-256 deduplicated media asset IDs/URLs inside entries.
+- **Schema validity**: validates all Components and PostTypes (including nesting depth and cycle checks) against the merged site schema.
+- **Entry integrity**: checks every entry's locale, slug uniqueness (within the archive and against existing DB rows), singleton cardinality, non-slug `unique` fields, `draftData` schema validity, `publishedData` publish-mode validity, and media reference existence.
+- **Fail-before-write**: if any validation error is collected, `import` (including `--dry-run`) returns the full `errors` list and makes zero writes.

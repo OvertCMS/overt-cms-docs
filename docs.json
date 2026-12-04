@@ -1,0 +1,141 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "OvertCMS",
+  "colors": {
+    "primary": "#18181B",
+    "light": "#3F3F46",
+    "dark": "#09090B"
+  },
+  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "Core GitHub",
+        "href": "https://github.com/OvertCMS/overt-cms-core"
+      }
+    ]
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Docs",
+        "groups": [
+          {
+            "group": "Start Here",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "concepts/architecture",
+              "migrating-to-overtcms"
+            ]
+          },
+          {
+            "group": "Content & Editing",
+            "pages": [
+              "concepts/schema-and-evolution",
+              "concepts/entries-and-lifecycle",
+              "concepts/rich-html-and-blocks",
+              "concepts/references-and-trees",
+              "concepts/collaboration",
+              "concepts/media-pipeline"
+            ]
+          },
+          {
+            "group": "Field Types",
+            "pages": [
+              "fields/overview",
+              "fields/text-fields",
+              "fields/primitive-and-date-fields",
+              "fields/select-and-reference",
+              "fields/media-fields",
+              "fields/composite-fields"
+            ]
+          },
+          {
+            "group": "Client Delivery",
+            "pages": [
+              "delivery/fetching-content",
+              "delivery/visibility-seo-and-aeo",
+              "operations/webhooks-and-outbox"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "AI Agents & MCP",
+        "groups": [
+          {
+            "group": "Connect an AI Agent",
+            "pages": [
+              "agents/overview",
+              "agents/mcp-server",
+              "agents/discovery-and-prompt"
+            ]
+          },
+          {
+            "group": "Safety & Reliability",
+            "pages": [
+              "security/api-keys-and-agent-safety",
+              "agents/batch-and-idempotency"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Self-Hosting & Security",
+        "groups": [
+          {
+            "group": "Deployment & Storage",
+            "pages": [
+              "configuration",
+              "self-hosting/storage-r2-s3",
+              "self-hosting/email-and-smtp",
+              "cli-and-portability"
+            ]
+          },
+          {
+            "group": "Users & Security",
+            "pages": [
+              "security/authentication-and-rbac",
+              "operations/errors-and-audit"
+            ]
+          },
+          {
+            "group": "Performance & Scaling",
+            "pages": [
+              "operations/caching-and-scaling"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Start Here",
+            "pages": [
+              "api-reference/overview"
+            ]
+          },
+          {
+            "group": "Delivery API (Clients)",
+            "openapi": "openapi/delivery.json"
+          },
+          {
+            "group": "Agent API (AI & Automation)",
+            "openapi": "openapi/agent.json"
+          },
+          {
+            "group": "Admin API (Dashboard & Team)",
+            "openapi": "openapi/admin.json"
+          }
+        ]
+      }
+    ]
+  }
+}

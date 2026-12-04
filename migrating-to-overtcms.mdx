@@ -1,0 +1,169 @@
+---
+title: "Migrating from Sanity, WordPress, Ghost, or Contentful"
+sidebarTitle: "Migrating to OvertCMS"
+description: "Migrate an existing blog or site from Sanity, WordPress, Ghost, Contentful, or Markdown to OvertCMS using an AI agent prompt or the Agent API while preserving slugs, publish dates, and media."
+---
+
+Move an existing blog, marketing site, or documentation hub from **Sanity**, **WordPress**, **Ghost**, **Contentful**, or a Markdown repository into OvertCMS without breaking URLs, losing original publish dates, or leaving media stranded on an old CDN.
+
+Because OvertCMS exposes a self-describing **Agent Plane** (`/agent/v1/*`) and a native **MCP server** (`POST /mcp`), you can hand your AI coding agent (Claude Code, Cursor, Codex, or Antigravity) a read-only export from your old CMS and a scoped OvertCMS Agent API key and let it handle schema creation, media sideloading, content conversion, and 301 redirects in minutes.
+
+---
+
+## Before You Start: Credentials & Scopes
+
+Keep access minimal on both ends:
+
+1. **Source CMS (Read-Only):**
+   - **Sanity:** Create a **Viewer** (read-only) token if you need unpublished drafts; public datasets can be queried directly via GROQ without a token.
+   - **WordPress:** Use the public REST API (`/wp-json/wp/v2/posts`), or an Application Password with read permissions for drafts/custom post types.
+   - **Ghost:** Create a Custom Integration and copy the **Content API Key** (read-only).
+   - **Contentful:** Copy the **Content Delivery API** (read-only) access token and Space ID.
+2. **Target OvertCMS (Scoped Agent Key):**
+   - In OvertCMS Admin, open **Settings → API Keys** and create an Agent key with the `schema_admin` preset (or scopes `schema:read`, `schema:write`, `entries:read`, `entries:write`, `entries:publish`, `media:write`, `site:write`).
+   - Rotate or downgrade the key to content-only scopes once migration is verified.
+
+---
+
+## Copy-Paste AI Agent Migration Prompt
+
+Connect your coding agent to OvertCMS (either via the MCP server at `POST /mcp` or directly over HTTPS with `Authorization: Bearer $OVERTCMS_AGENT_KEY`), then give it this prompt:
+
+```text
+Migrate our content from [SOURCE CMS: Sanity / WordPress / Ghost / Contentful / MDX repo] to OvertCMS.
+
+Source:
+- Platform: [e.g. Sanity]
+- Endpoint / Project ID: [e.g. projectId=abc123, dataset=production]
+- Read-only token env var: [e.g. $SOURCE_READ_TOKEN or "public"]
+- Content types to migrate: [e.g. posts, authors, categories]
+
+Target OvertCMS:
+- Base URL: [e.g. https://your-site.overtcms.app]
+- Agent API key env var: $OVERTCMS_AGENT_KEY
+
+Execution plan:
+1. Inspect GET /agent/v1/prompt and GET /agent/v1/schema on OvertCMS first so every request matches the live contract.
+2. Export all target entries from the source CMS, including slugs, original publish dates, titles, excerpts, body content, authors, categories, SEO fields, and cover/inline image URLs with alt text.
+3. Convert rich text (Portable Text, Gutenberg HTML, Lexical, or Contentful Rich Text) cleanly into canonical HTML5 (for `rich_html` fields) or GitHub-Flavored Markdown (for `text` Markdown fields), preserving headings, tables, code blocks, blockquotes, and links.
+4. Create matching post types via POST /agent/v1/schema/post-types. Include a sortable `published_date` (`datetime`) field so original publish timestamps are preserved independently of import time.
+5. Sideload every cover and inline image into OvertCMS Media Library via POST /agent/v1/media (`{"url": "...", "filename": "...", "alt": "..."}`) with deterministic `Idempotency-Key` headers. Reference uploaded assets by `{"assetId": "...", "alt": "..."}` in `image` fields and rewrite any inline image URLs to OvertCMS delivery media URLs (`/delivery/v1/media/{id}`).
+6. Create and publish each entry via POST /agent/v1/collections/{postType}/entries with `"status": "published"`, preserving the exact original `slug` and `published_date`, and passing a unique `Idempotency-Key` per entry.
+7. If any legacy URL path changes, create 301 redirects via POST /agent/v1/redirects.
+8. Verify every migrated slug against GET /delivery/v1/{postType}/{slug} and report a summary table (total migrated, media assets sideloaded, redirects created, and any warnings).
+```
+
+---
+
+## Source-by-Source Field Mapping Guide
+
+| Source CMS | How to Read Source Content | Body Format Conversion | Preserve Original Dates & Slugs |
+| --- | --- | --- | --- |
+| **Sanity** | GROQ HTTP API (`GET https://<projectId>.api.sanity.io/v2024-01-01/data/query/<dataset>?query=...`) | Convert Portable Text (`block`, `code`, `table`, custom blocks) to Markdown or semantic HTML5; resolve `image.asset->url`. | Map `slug.current` → entry `slug`; map `coalesce(publishedAt, _createdAt)` → `published_date`. |
+| **WordPress** | REST API (`GET /wp-json/wp/v2/posts?per_page=100&_embed`) | Sanitize Gutenberg HTML into canonical HTML5 for `rich_html` or convert to Markdown; extract `_embedded["wp:featuredmedia"][0].source_url`. | Map `slug` → entry `slug`; map `date_gmt` → `published_date`. |
+| **Ghost** | Content API (`GET /ghost/api/content/posts/?include=tags,authors&limit=all`) | Convert Ghost `html` to canonical HTML5 or Markdown; sideload `feature_image`. | Map `slug` → entry `slug`; map `published_at` → `published_date`. |
+| **Contentful** | Delivery API (`GET /spaces/{space}/environments/master/entries?content_type=...&include=2`) | Convert Contentful Rich Text AST or copy Markdown body directly; resolve linked assets from `includes.Asset`. | Map `fields.slug` → entry `slug`; map `coalesce(fields.publishedAt, sys.createdAt)` → `published_date`. |
+| **Markdown / MDX** | Read local `.md`/`.mdx` files and parse YAML frontmatter | Store Markdown body in a `text` field (`body_markdown`) or render to semantic HTML5; upload local images via multipart `POST /agent/v1/media`. | Map filename or frontmatter `slug` → entry `slug`; map frontmatter `date` → `published_date`. |
+
+---
+
+## Step-by-Step API Flow (Without an Agent)
+
+If you prefer writing a migration script directly, every step uses four idempotent Agent Plane endpoints:
+
+### 1. Create the Target Collection Schema
+
+```bash
+curl -X POST "https://your-site.overtcms.app/agent/v1/schema/post-types" \
+  -H "Authorization: Bearer $OVERTCMS_AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-blog-posts-schema" \
+  -d '{
+    "slug": "blog_posts",
+    "singularName": "Blog Post",
+    "pluralName": "Blog Posts",
+    "kind": "collection",
+    "urlTemplate": "/blog/{slug}",
+    "displayField": "title",
+    "slugSourceField": "title",
+    "fields": [
+      {"key": "title", "label": "Title", "type": "string", "required": true, "filterable": true, "sortable": true},
+      {"key": "excerpt", "label": "Excerpt", "type": "text", "required": true},
+      {"key": "body_markdown", "label": "Body (Markdown)", "type": "text", "required": true},
+      {"key": "published_date", "label": "Published Date", "type": "datetime", "required": true, "filterable": true, "sortable": true},
+      {"key": "author_name", "label": "Author", "type": "string", "filterable": true},
+      {"key": "category", "label": "Category", "type": "string", "filterable": true},
+      {"key": "cover_image", "label": "Cover Image", "type": "image"}
+    ]
+  }'
+```
+
+### 2. Sideload Existing Images into OvertCMS Media
+
+OvertCMS fetches remote image URLs through its SSRF-hardened downloader, computes SHA-256 deduplication automatically, and stores them in your configured media storage (R2/S3/local):
+
+```bash
+curl -X POST "https://your-site.overtcms.app/agent/v1/media" \
+  -H "Authorization: Bearer $OVERTCMS_AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: sideload-hero-my-first-post" \
+  -d '{
+    "url": "https://cdn.example-old-cms.com/images/hero.webp",
+    "filename": "my-first-post.webp",
+    "alt": "Descriptive alt text for screen readers"
+  }'
+```
+
+Save the returned `asset.id` to reference in `cover_image`.
+
+### 3. Import & Publish Entries with Preserved Slugs and Dates
+
+```bash
+curl -X POST "https://your-site.overtcms.app/agent/v1/collections/blog_posts/entries" \
+  -H "Authorization: Bearer $OVERTCMS_AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: import-my-first-post" \
+  -d '{
+    "slug": "my-first-post",
+    "status": "published",
+    "data": {
+      "title": "My First Post",
+      "excerpt": "Short summary preserved from the legacy CMS.",
+      "body_markdown": "## Overview\n\nClean migrated Markdown body.",
+      "published_date": "2025-08-14T10:30:00Z",
+      "author_name": "Editorial Team",
+      "category": "Engineering",
+      "cover_image": {
+        "assetId": "01a231ca-fd56-7010-b7c8-8cb669610250",
+        "alt": "Descriptive alt text for screen readers"
+      }
+    },
+    "commitMessage": "Migrated from legacy CMS"
+  }'
+```
+
+### 4. Register 301 Redirects for Any Changed Paths
+
+If any URL structure changed during migration (for example moving `/articles/foo` to `/blog/foo`), add permanent redirects directly in OvertCMS so your frontend build exports them to Cloudflare `_redirects` or edge middleware:
+
+```bash
+curl -X POST "https://your-site.overtcms.app/agent/v1/redirects" \
+  -H "Authorization: Bearer $OVERTCMS_AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: redirect-articles-foo" \
+  -d '{
+    "fromPath": "/articles/foo",
+    "toPath": "/blog/foo",
+    "statusCode": 301
+  }'
+```
+
+---
+
+## Post-Migration Cutover Checklist
+
+- **Verify Delivery API output:** Fetch `GET /delivery/v1/blog_posts?sort=-published_date` and confirm entry counts, slugs, and original dates match your source export.
+- **Check media independence:** Inspect rendered pages to confirm zero images still point to the old CMS CDN.
+- **Configure webhooks for auto-rebuilds:** Add your Cloudflare Pages / Vercel deploy hook under **Admin → Webhooks** for `entry.published`, `entry.unpublished`, `entry.deleted`, and `site.visibility.updated`.
+- **Review Visibility settings:** Confirm `robots.txt`, `/sitemap.xml`, and `/llms.txt` via `GET /agent/v1/visibility` before switching DNS or retiring your old CMS.
+- **Rotate migration keys:** Revoke the temporary `schema_admin` key and issue a narrower `content_editor` key for day-to-day publishing.
