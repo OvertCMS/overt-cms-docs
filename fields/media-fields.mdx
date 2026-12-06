@@ -36,6 +36,10 @@ Matches Media Library assets of kind `"image"`.
 }
 ```
 
+<Tip>
+  **Delivery API responses:** The Delivery API returns this exact compound object in `entry.data` (it does not inject a separate `url` property). Render the asset by requesting `GET /delivery/v1/media/{assetId}`—see [Rendering Images & Media Fields](/delivery/fetching-content#3-rendering-images--media-fields) for a full client example.
+</Tip>
+
 ### `audio`
 
 Matches Media Library assets of kind `"audio"`.
