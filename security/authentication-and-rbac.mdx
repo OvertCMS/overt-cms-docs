@@ -72,6 +72,14 @@ All mutating Admin requests (`POST`, `PATCH`, `PUT`, `DELETE`) authenticated via
 2. Requires a valid `Origin` header (`403 csrf_origin_missing` if absent).
 3. Verifies exact canonical `scheme://host` equality against the request host (requiring `https://` when `OVERTCMS_COOKIE_SECURE=true`) or `OVERTCMS_WEBAUTHN_RP_ORIGIN` (the default `http://localhost:8080` is ignored on non-localhost hosts).
 
+<Tip>
+  **Scripting the Admin API:** Requests authenticated with `Authorization: Bearer <accessToken>` (from `POST /admin-api/v1/auth/login`) bypass cookie CSRF checks and do **not** require an `Origin` header. Only cookie-authenticated mutations require `Origin`.
+</Tip>
+
+### Managed Cloud Direct SSO (`OVERTCMS_MANAGED_MODE=true`)
+
+When running under OvertCMS Cloud (`OVERTCMS_MANAGED_MODE=true`), Core also exposes `GET /admin-api/v1/auth/managed-sso?token=<jwt>` for one-click **Open Admin** sign-in from the Cloud dashboard. Tokens are short-lived (60 seconds), domain-separated HS256 JWTs (`typ: msso+jwt`, `aud: overtcms:managed_sso`) signed with the tenant's `OVERTCMS_SECRET_KEY`, and strictly single-use via `jti` replay protection in Core's ephemeral store. When `OVERTCMS_MANAGED_MODE=false` (self-hosted default), this endpoint returns `404`.
+
 ---
 
 ## Multi-Factor Authentication (TOTP, Recovery Codes & WebAuthn)

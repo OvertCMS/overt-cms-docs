@@ -57,6 +57,27 @@ Authentication credentials **never cross plane boundaries**:
 | **Agent** | `Authorization: Bearer ocms_<live\|test>_<16hex>_<64hex>` (scoped API key). `/.well-known/agent-cms.json` is always public. | Human JWTs and browser cookies (`401 invalid_api_key`). | Enforces preset/custom scopes (`public_read`, `agent_drafter`, `agent_publisher`, `schema_admin`), `allowedPostTypes`, IP/CIDR allowlist, per-key RPM & daily quotas, and `agentWritesPaused` kill switch. |
 | **Admin** | `HttpOnly`, `SameSite=Lax` cookies (`overtcms_access` on `/admin-api`, `overtcms_refresh` on `/admin-api/v1/auth`) **or** `Authorization: Bearer <access-jwt>`. | API keys (`ocms_...`) are unconditionally rejected (`401 invalid_token`). | Cookie-authenticated mutations require CSRF checks (`Sec-Fetch-Site: cross-site` rejected; `Origin` must match canonical `scheme://host` or `OVERTCMS_WEBAUTHN_RP_ORIGIN`). 5-role RBAC (`owner`, `admin`, `editor`, `writer`, `viewer`) + Step-Up MFA (`OVERTCMS_STEP_UP_MFA_TTL`, default `15m`) via TOTP or WebAuthn for privileged actions. |
 
+### Scripting & Automating the Admin API (`Origin` Header vs. Bearer JWT)
+
+When calling `/admin-api/v1/*` from a script, CLI, or CI pipeline instead of a browser:
+
+- **Recommended — use `Authorization: Bearer <accessToken>`:** Capture `accessToken` from `POST /admin-api/v1/auth/login` and pass it in the `Authorization` header. Bearer-authenticated requests are **not** subject to browser CSRF checks and do **not** need an `Origin` header.
+- **If using session cookies (e.g., `curl -b cookies.txt`):** Every mutating request (`POST`, `PATCH`, `PUT`, `DELETE`) **must** include an `Origin` header matching your CMS origin (for example, `Origin: https://your-project.overtcms.app`), otherwise Core rejects it with `403 csrf_origin_missing`.
+
+```bash
+# Recommended: authenticate with the Bearer access JWT (no Origin header needed)
+TOKEN=$(curl -sf -X POST https://your-project.overtcms.app/admin-api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"..."}' | jq -r .accessToken)
+
+curl -sf -X POST https://your-project.overtcms.app/admin-api/v1/sites/default/webhooks \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Deploy","url":"https://hooks.example.com/build","events":["entry.published"]}'
+```
+
+For unattended AI agents or CI content workflows, prefer a scoped API key on the **Agent Plane** (`/agent/v1/*`) instead of human Admin sessions.
+
 ---
 
 ## Keyset Cursor Pagination

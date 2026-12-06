@@ -8,6 +8,10 @@ Your public website, mobile app, or static site generator (Next.js, Astro, Remix
 
 The Delivery API is **strictly read-only** and only returns **published** content—drafts, AI instructions, user records, and internal admin settings are never exposed.
 
+<Info>
+  **No official npm SDK required:** OvertCMS does not publish a separate JavaScript/TypeScript SDK package—every API speaks plain JSON over standard `fetch` (and works in Node, Bun, Deno, Cloudflare Workers, and browsers with zero client dependencies). For end-to-end TypeScript types matching your exact content models, run [`overtcms codegen`](/cli-and-portability#overtcms-codegen).
+</Info>
+
 ---
 
 ## Core Delivery Endpoints
@@ -52,7 +56,51 @@ const res = await fetch(
 const { entry } = await res.json();
 ```
 
-### 3. Filter & Select Only the Fields You Need
+### 3. Rendering Images & Media Fields
+
+Media fields (`image`, `audio`, `video`, `file`) are returned in `entry.data` as the **compound metadata object** containing `assetId` (not a pre-expanded URL string). For example, a post with a `coverImage` field comes back as:
+
+```json
+{
+  "entry": {
+    "id": "0195c8a2-0001-7000-8000-000000000001",
+    "slug": "hello-overtcms",
+    "data": {
+      "title": "Hello OvertCMS",
+      "coverImage": {
+        "assetId": "0195c8b0-1234-7000-8000-0000000000aa",
+        "alt": "Diagram showing Delivery, Agent, and Admin plane isolation",
+        "caption": "Three-plane deployment topology",
+        "focalPoint": { "x": 0.5, "y": 0.35 }
+      }
+    }
+  }
+}
+```
+
+Build the public file URL from `assetId` using `/delivery/v1/media/{assetId}` (or your configured CDN URL template if you set `OVERTCMS_MEDIA_CDN_URL_TEMPLATE`):
+
+```tsx
+const CMS_URL = "https://cms.example.com";
+const cover = entry.data.coverImage;
+const imageUrl = cover ? `${CMS_URL}/delivery/v1/media/${cover.assetId}` : null;
+
+return imageUrl ? (
+  <img
+    src={imageUrl}
+    alt={cover.alt ?? ""}
+    style={
+      cover.focalPoint
+        ? { objectPosition: `${cover.focalPoint.x * 100}% ${cover.focalPoint.y * 100}%` }
+        : undefined
+    }
+  />
+) : null;
+```
+
+Inline images inside `rich_html` fields already have their `<img src>` rewritten by Core to the canonical `/delivery/v1/media/{id}` (or CDN) URL, so they render directly without extra mapping.
+
+### 4. Filter & Select Only the Fields You Need
 
 ```http
 GET /delivery/v1/posts?filter[featured][eq]=true&fields=title,slug,excerpt,publishedAt&sort=-publishedAt
@@ -61,7 +109,7 @@ GET /delivery/v1/posts?filter[featured][eq]=true&fields=title,slug,excerpt,publi
 - Only fields marked **Filterable** in your Content Model can be filtered (`eq`, `in`, `contains`, `gte`, `lte`).
 - System fields (`locale`, `slug`, `publishedAt`, `createdAt`, `updatedAt`, and `_blocks`) are always filterable (`_blocks` is filter-only; use `filter[_blocks][eq]=callout` or `filter[_blocks][in]=callout,pricing_table` to find published entries containing specific `<cms-block>` components).
 
-### 4. Fetch Hierarchical Pages as a Nested Tree
+### 5. Fetch Hierarchical Pages as a Nested Tree
 
 For documentation or nested page collections (any collection with a self-referencing `parent` field), pass `?tree=true` to receive nested `children[]` arrays ready for a sidebar:
 
@@ -69,7 +117,7 @@ For documentation or nested page collections (any collection with a self-referen
 GET /delivery/v1/docs?tree=true&fields=title,slug
 ```
 
-### 5. Preview an Unpublished Draft
+### 6. Preview an Unpublished Draft
 
 When your site has a **Public Website URL** configured in **Site Settings** and your Content Model has a **URL Pattern** (for example `/blog/{slug}`), clicking **Preview** in Admin automatically mints a short-lived, single-entry preview token (`pv_...`) and opens your live client page with a `?preview=<token>` query parameter:
 

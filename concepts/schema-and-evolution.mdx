@@ -80,13 +80,17 @@ Every update to a Component or PostType runs `ClassifyComponentDrift` / `Classif
 
 ### Confirmation Flow for Breaking Changes
 
-When a schema update introduces any breaking change without `"confirmBreakingChange": true`, OvertCMS Core aborts the mutation and returns `409 Conflict` (`breaking_schema_change_confirmation_required`) with an impact report including `affectedEntriesCount`:
+When a schema update (`PATCH` component or post type) or deletion (`DELETE` post type) introduces any breaking change without confirmation, OvertCMS Core aborts the mutation and returns `409 Conflict` (`breaking_schema_change_confirmation_required`) with an impact report including `affectedEntriesCount`.
+
+Both `PATCH` and `DELETE` consistently accept confirmation in **either** place:
+- In the JSON body: `"confirmBreakingChange": true`
+- In the URL query string: `?confirmBreakingChange=true`
 
 ```json
 {
   "error": {
     "code": "breaking_schema_change_confirmation_required",
-    "message": "updating post type \"posts\" introduces breaking schema changes; pass confirmBreakingChange: true to apply",
+    "message": "updating post type \"posts\" introduces breaking schema changes; pass \"confirmBreakingChange\": true in the JSON body or ?confirmBreakingChange=true in the URL to apply",
     "retryable": false,
     "applied": false,
     "details": {
@@ -103,7 +107,8 @@ When a schema update introduces any breaking change without `"confirmBreakingCha
       ],
       "nonBreakingChanges": [],
       "affectedEntriesCount": 42,
-      "confirmField": "confirmBreakingChange"
+      "confirmField": "confirmBreakingChange",
+      "confirmLocations": ["body", "query"]
     }
   }
 }

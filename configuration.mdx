@@ -64,6 +64,7 @@ On startup, `overtcms serve` idempotently ensures the default organization (`def
 | `OVERTCMS_DEFAULT_SITE_SLUG` | `--default-site-slug` | `default` | Slug of the default site. Must match `^[a-z0-9]+(?:-[a-z0-9]+)*$`. |
 | `OVERTCMS_DEFAULT_SITE_BASE_URL` | `--default-site-base-url` | `""` | Optional canonical site base URL (`http://` or `https://`, no whitespace) used to compute `publicUrl` from `urlTemplate`. |
 | `OVERTCMS_DEFAULT_SITE_TIMEZONE` | `--default-site-timezone` | `UTC` | Valid IANA timezone identifier (for example, `America/New_York`, `Europe/Berlin`). |
+| `OVERTCMS_DEFAULT_BLUEPRINT` | `--default-blueprint` | `""` | Optional starter schema blueprint installed automatically on fresh default-site bootstrap: `blank` (empty), `editorial-blog` (authors, posts, callouts, site settings), `docs-hub`, or `company-marketing`. Ignored once the site already exists. |
 
 ## Media Storage & S3 / R2
 
@@ -88,7 +89,7 @@ OvertCMS Core implements both local filesystem storage and pure-Go AWS Signature
 
 | Environment Variable | CLI Flag | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `OVERTCMS_SECRET_KEY` | `--secret-key` | `""` (ephemeral random 32 bytes) | Master secret (**at least 32 bytes** when set) used for HMAC-SHA-256 API key hashing, Access JWT signing (HS256), and AES-256-GCM encryption of TOTP secrets and webhook signing secrets. |
+| `OVERTCMS_SECRET_KEY` | `--secret-key` | `""` (ephemeral random 32 bytes) | Master secret (**at least 32 bytes** when set) used for HMAC-SHA-256 API key hashing, Access JWT signing (HS256), and AES-256-GCM encryption of TOTP secrets, webhook signing secrets, and custom webhook headers. |
 | `OVERTCMS_PREVIOUS_SECRET_KEY` | `--previous-secret-key` | `""` | Optional secondary 32+ byte secret accepted during zero-downtime rolling-deploy secret rotation (JWTs, API keys, TOTP, webhooks, upload tokens). Run [`overtcms rotate-secrets`](/cli-and-portability#overtcms-rotate-secrets) after cutover. |
 | `OVERTCMS_SETUP_TOKEN` | `--setup-token` | `""` | Optional (recommended in production, minimum 32 bytes) bootstrap token required to claim initial owner setup (`POST /admin-api/v1/auth/setup`) on first boot. |
 | `OVERTCMS_AUTH_REQUIRED` | `--auth-required` | `true` | Enforce authentication on Agent and Admin planes. Set `false` only in isolated local development/testing. |

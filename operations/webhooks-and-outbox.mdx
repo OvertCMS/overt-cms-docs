@@ -90,14 +90,35 @@ Every webhook delivery sets these HTTP headers:
 | `X-OvertCMS-Timestamp` | `1764084600` | UTC Unix epoch seconds when the request was signed. |
 | `X-OvertCMS-Signature` | `sha256=9f86d081...` | Hex-encoded HMAC-SHA-256 signature binding timestamp and raw body. |
 
+### Custom HTTP Headers (GitHub Actions, Vercel, Netlify, etc.)
+
+Webhooks support up to **20 custom HTTP headers** (passed via `headers: { "Authorization": "Bearer ..." }` on `POST` or `PATCH`, or configured in **Webhooks & Logs → Add/Edit Webhook**):
+
+- **Encrypted at rest:** Custom header values are encrypted with AES-256-GCM using `OVERTCMS_SECRET_KEY` (and rotated automatically by `overtcms rotate-secrets`). Plaintext values are never returned on `GET`; responses expose only the configured header names in `headerKeys`.
+- **Reserved headers protected:** `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Content-Type`, `User-Agent`, and any `X-OvertCMS-*` header cannot be overridden.
+- **Partial updates:** Omitting `headers` on `PATCH` keeps existing custom headers intact; passing `"headers": {}` clears them.
+
+```json
+{
+  "name": "GitHub Actions Rebuild",
+  "url": "https://api.github.com/repos/acme/site/dispatches",
+  "events": ["entry.published", "entry.unpublished"],
+  "headers": {
+    "Authorization": "Bearer ghp_...",
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28"
+  }
+}
+```
+
 ---
 
 ## Managing Webhooks & Signing Secrets
 
 Webhooks are managed on the Admin Plane (requires `site:manage` capability and fresh Step-Up MFA if enrolled):
 
-- `POST /admin-api/v1/sites/{siteSlug}/webhooks` — Creates a webhook and returns `signingSecret` (`whsec_<64-hex>`) **once**. The secret is encrypted at rest with AES-256-GCM and never returned on `GET`.
-- `PATCH /admin-api/v1/sites/{siteSlug}/webhooks/{id}` — Updates `name`, `url`, `events`, `enabled`, or rotates the secret by passing `"rotateSecret": true` (returns the new `signingSecret` once).
+- `POST /admin-api/v1/sites/{siteSlug}/webhooks` — Creates a webhook (optionally with `headers`) and returns `signingSecret` (`whsec_<64-hex>`) **once**. Both the signing secret and custom headers are encrypted at rest with AES-256-GCM and never returned in plaintext on `GET` (only `headerKeys` are listed).
+- `PATCH /admin-api/v1/sites/{siteSlug}/webhooks/{id}` — Updates `name`, `url`, `events`, `headers` (omit to keep existing, `{}` to clear), `enabled`, or rotates the secret by passing `"rotateSecret": true` (returns the new `signingSecret` once).
 - `DELETE /admin-api/v1/sites/{siteSlug}/webhooks/{id}` — Deletes the webhook and cascades its delivery history.
 - `GET /admin-api/v1/sites/{siteSlug}/webhooks/{id}/deliveries` — Keyset-paginated delivery log filterable by `status` (`pending`, `delivered`, `failed`, `dead_letter`).
 - `POST /admin-api/v1/sites/{siteSlug}/webhooks/{id}/deliveries/{deliveryId}/replay` — Resets a `failed` or `dead_letter` delivery back to `pending` (`attempts: 0`) for immediate redelivery.

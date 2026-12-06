@@ -3,7 +3,7 @@
   "info": {
     "title": "OvertCMS Agent API",
     "version": "1.0.0",
-    "description": "API for AI agents and automation. Authenticate with a scoped API key (`Authorization: Bearer ocms_...`); cookies and human tokens are rejected. Each key has scopes (`schema:read`, `schema:write`, `site:read`, `site:write`, `entries:read`, `entries:write`, `entries:publish`, `entries:delete`, `media:read`, `media:write`, `media:delete`), optional per-post-type access, IP allowlist, rate limit and daily write caps. Admins can pause all agent writes per site (kill switch \u2192 `503 agent_writes_paused`).\n\nWrites accept `Idempotency-Key` and `If-Schema-Fingerprint`. The same operations are available as MCP tools at `POST /mcp`.\n\nSite selection: requests target the instance's default site unless they name another one with the `X-OvertCMS-Site` header or the `?site=` query parameter (header wins). API keys only work for the site they were issued for.",
+    "description": "API for AI agents and automation. Authenticate with a scoped API key (`Authorization: Bearer ocms_...`); cookies and human tokens are rejected. Each key has scopes (`schema:read`, `schema:write`, `site:read`, `site:write`, `entries:read`, `entries:write`, `entries:publish`, `entries:delete`, `media:read`, `media:write`, `media:delete`), optional per-post-type access, IP allowlist, rate limit and daily write caps. Admins can pause all agent writes per site (kill switch → `503 agent_writes_paused`).\n\nWrites accept `Idempotency-Key` and `If-Schema-Fingerprint`. The same operations are available as MCP tools at `POST /mcp`.\n\nSite selection: requests target the instance's default site unless they name another one with the `X-OvertCMS-Site` header or the `?site=` query parameter (header wins). API keys only work for the site they were issued for.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -11,8 +11,8 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:8080",
-      "description": "Local single-port server (or dedicated Agent Plane)"
+      "url": "/",
+      "description": "This OvertCMS instance"
     }
   ],
   "tags": [
@@ -374,7 +374,7 @@
           "Schema"
         ],
         "summary": "Update a component",
-        "description": "Requires `schema:write`.",
+        "description": "Breaking changes need `confirmBreakingChange: true` in the JSON body or `?confirmBreakingChange=true` in the URL. Requires `schema:write`.",
         "parameters": [
           {
             "name": "componentSlug",
@@ -383,6 +383,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "confirmBreakingChange",
+            "in": "query",
+            "description": "Required to apply a breaking change (alternatively pass `confirmBreakingChange: true` in the JSON body).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -545,7 +554,7 @@
           "Schema"
         ],
         "summary": "Update a post type",
-        "description": "Breaking changes need `confirmBreakingChange: true`. Requires `schema:write`.",
+        "description": "Breaking changes need `confirmBreakingChange: true` in the JSON body or `?confirmBreakingChange=true` in the URL. Requires `schema:write`.",
         "parameters": [
           {
             "name": "postTypeSlug",
@@ -554,6 +563,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "confirmBreakingChange",
+            "in": "query",
+            "description": "Required to apply a breaking change (alternatively pass `confirmBreakingChange: true` in the JSON body).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -3940,140 +3958,57 @@
       "EntryVersionDiff": {
         "type": "object",
         "properties": {
-          "entryId": {
-            "type": "string"
-          },
-          "postType": {
-            "type": "string"
-          },
-          "fromVersion": {
-            "type": "integer"
-          },
-          "toVersion": {
-            "type": "integer"
-          },
-          "fromStatus": {
-            "type": "string"
-          },
-          "toStatus": {
-            "type": "string"
-          },
-          "statusChanged": {
-            "type": "boolean"
-          },
-          "fromCreatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "toCreatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "fromActor": {
-            "$ref": "#/components/schemas/Actor"
-          },
-          "toActor": {
-            "$ref": "#/components/schemas/Actor"
-          },
-          "changed": {
-            "type": "boolean"
-          },
+          "entryId": { "type": "string" },
+          "postType": { "type": "string" },
+          "fromVersion": { "type": "integer" },
+          "toVersion": { "type": "integer" },
+          "fromStatus": { "type": "string" },
+          "toStatus": { "type": "string" },
+          "statusChanged": { "type": "boolean" },
+          "fromCreatedAt": { "type": "string", "format": "date-time" },
+          "toCreatedAt": { "type": "string", "format": "date-time" },
+          "fromActor": { "$ref": "#/components/schemas/Actor" },
+          "toActor": { "$ref": "#/components/schemas/Actor" },
+          "changed": { "type": "boolean" },
           "summary": {
             "type": "object",
             "properties": {
-              "added": {
-                "type": "integer"
-              },
-              "removed": {
-                "type": "integer"
-              },
-              "modified": {
-                "type": "integer"
-              },
-              "unchanged": {
-                "type": "integer"
-              }
+              "added": { "type": "integer" },
+              "removed": { "type": "integer" },
+              "modified": { "type": "integer" },
+              "unchanged": { "type": "integer" }
             },
-            "required": [
-              "added",
-              "removed",
-              "modified",
-              "unchanged"
-            ]
+            "required": ["added", "removed", "modified", "unchanged"]
           },
           "fields": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "field": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "fieldType": {
-                  "type": "string"
-                },
-                "change": {
-                  "type": "string",
-                  "enum": [
-                    "added",
-                    "removed",
-                    "modified"
-                  ]
-                },
+                "field": { "type": "string" },
+                "label": { "type": "string" },
+                "fieldType": { "type": "string" },
+                "change": { "type": "string", "enum": ["added", "removed", "modified"] },
                 "before": {},
                 "after": {},
                 "richHtmlDiff": {
                   "type": "object",
                   "properties": {
-                    "beforeWordCount": {
-                      "type": "integer"
-                    },
-                    "afterWordCount": {
-                      "type": "integer"
-                    },
-                    "wordDelta": {
-                      "type": "integer"
-                    },
-                    "beforeByteLen": {
-                      "type": "integer"
-                    },
-                    "afterByteLen": {
-                      "type": "integer"
-                    },
-                    "addedBlocks": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "removedBlocks": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
+                    "beforeWordCount": { "type": "integer" },
+                    "afterWordCount": { "type": "integer" },
+                    "wordDelta": { "type": "integer" },
+                    "beforeByteLen": { "type": "integer" },
+                    "afterByteLen": { "type": "integer" },
+                    "addedBlocks": { "type": "array", "items": { "type": "string" } },
+                    "removedBlocks": { "type": "array", "items": { "type": "string" } }
                   }
                 }
               },
-              "required": [
-                "field",
-                "change"
-              ]
+              "required": ["field", "change"]
             }
           }
         },
-        "required": [
-          "entryId",
-          "postType",
-          "fromVersion",
-          "toVersion",
-          "changed",
-          "summary",
-          "fields"
-        ]
+        "required": ["entryId", "postType", "fromVersion", "toVersion", "changed", "summary", "fields"]
       },
       "EntryVersion": {
         "type": "object",
