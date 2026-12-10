@@ -72,6 +72,7 @@
           {
             "group": "Connect an AI Agent",
             "pages": [
+              "agents/connectors",
               "agents/overview",
               "agents/mcp-server",
               "agents/discovery-and-prompt"
