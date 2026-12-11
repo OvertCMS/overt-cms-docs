@@ -106,10 +106,20 @@ OvertCMS Core implements both local filesystem storage and pure-Go AWS Signature
 | `OVERTCMS_OIDC_REDIRECT_URL` | `--oidc-redirect-url` | `""` | Registered OIDC callback URL, e.g. `https://cms.example.com/admin-api/v1/auth/oidc/callback` (**required** when `oidc-issuer` is set). |
 | `OVERTCMS_OIDC_AUTO_PROVISION` | `--oidc-auto-provision` | `false` | Automatically provision new `viewer` accounts on first OIDC sign-in (only for verified emails matching `OVERTCMS_OIDC_ALLOWED_DOMAINS` if configured). |
 | `OVERTCMS_OIDC_ALLOWED_DOMAINS` | `--oidc-allowed-domains` | `""` | Comma-separated email domain allowlist for OIDC auto-provisioning (e.g., `example.com,subsidiary.com`). |
+| `OVERTCMS_MAX_USERS` | `--max-users` | `0` (unlimited) | Optional maximum active CMS user seats (`0` disables the cap). |
 
 <Warning>
   **Always set `OVERTCMS_SECRET_KEY` in production!** If omitted, OvertCMS Core generates a random ephemeral 32-byte key on startup—meaning every restart invalidates all existing API keys, Access JWTs, encrypted TOTP secrets, and encrypted webhook secrets.
 </Warning>
+
+## Self-Hosted MCP OAuth 2.1 (Optional)
+
+Enable built-in OAuth 2.1 with PKCE (`S256`), Protected Resource Metadata (`/.well-known/oauth-protected-resource`), and Dynamic Client Registration (`/oauth/register`) on your self-hosted `/mcp` endpoint so AI assistants (ChatGPT, Claude, Cursor, VS Code, Gemini) can sign in interactively without manually pasting API keys. See [AI Assistant Connectors](/agents/connectors) for full setup instructions.
+
+| Environment Variable | CLI Flag | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `OVERTCMS_MCP_OAUTH_ENABLED` | `—` | `false` | Enables the built-in OAuth 2.1 authorization server and consent screen for `/mcp`. |
+| `OVERTCMS_MCP_OAUTH_ISSUER` | `—` | `""` | Public HTTPS base URL of your OvertCMS instance (e.g., `https://cms.example.com`). Required when `OVERTCMS_MCP_OAUTH_ENABLED=true`. |
 
 ## Caching, Rate Limiting, CDN Purge & Worker
 
