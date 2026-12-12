@@ -11,7 +11,7 @@ Under **Webhooks & Logs** in the Admin UI, OvertCMS gives you the operational to
 Whenever content, schemas, or media change, OvertCMS records an event inside the **same atomic database transaction** as the change itself (`outbox_events`), and the background Worker Plane delivers signed HTTP `POST` notifications asynchronously. This guarantees you never lose an event even if your server restarts mid-request.
 
 <Tip>
-  **Testing webhooks locally:** By default, OvertCMS blocks webhooks targeting `localhost` or private IPs as SSRF protection. The fastest way to test locally is to paste a free temporary HTTPS URL from [webhook.site](https://webhook.site) into **Webhooks & Logs → Webhooks → Add Webhook**, edit/publish a post, and wait ~5 seconds for the worker tick. If you want to target a local server on `127.0.0.1`, set `OVERTCMS_WEBHOOK_ALLOW_PRIVATE_IPS=true` in your `.env.local`.
+  **Testing webhooks:** Use the built-in **Send test** button in **Webhooks & Logs → Webhooks** (or `POST /admin-api/v1/sites/{siteSlug}/webhooks/{id}/test`) to fire a live signed test delivery (`webhook.test`) right away and inspect the HTTP status, latency, and response body snippet. By default, OvertCMS blocks webhooks targeting `localhost` or private IPs as SSRF protection — paste a temporary HTTPS URL from [webhook.site](https://webhook.site) or set `OVERTCMS_WEBHOOK_ALLOW_PRIVATE_IPS=true` in `.env.local` for local receivers.
 </Tip>
 
 ### Transactional Outbox Pipeline
@@ -53,9 +53,9 @@ Subscribe a webhook to `["*"]` (all events) or any subset of the **15 canonical 
 | `media.created` | A media asset finishes uploading, sideloading, or completing an upload intent. |
 | `media.deleted` | A media asset is deleted. |
 
-### Payload Envelope
+### Payload Envelope (Default)
 
-Every webhook HTTP `POST` body uses a consistent JSON envelope:
+By default (when `payloadTemplate` is empty), every webhook HTTP `POST` body uses a consistent JSON envelope:
 
 ```json
 {
@@ -75,6 +75,81 @@ Every webhook HTTP `POST` body uses a consistent JSON envelope:
 }
 ```
 
+### Custom Payload Templates (`payloadTemplate`)
+
+Third-party APIs such as GitHub Actions (`repository_dispatch` / `workflow_dispatch`), GitLab Pipeline Triggers, Slack Incoming Webhooks, and Discord Webhooks require a specific top-level JSON shape instead of the default OvertCMS envelope.
+
+Set an optional **`payloadTemplate`** (valid JSON object or array, up to 32 KB) when creating or updating a webhook — or pick a 1-click preset in **Webhooks & Logs → Add/Edit Webhook**. Leave it empty to send the default envelope.
+
+- **JSON-AST safe interpolation:** Placeholders are rendered over the parsed JSON AST, so every interpolated value is automatically JSON-escaped and cannot break JSON syntax.
+- **Supported placeholders:**
+  - `{{event}}` — Event name (for example `entry.published` or `webhook.test`)
+  - `{{siteId}}` — Site UUID
+  - `{{resourceType}}` — Resource type (`entry`, `schema`, `media`, `redirect`, `site`)
+  - `{{resourceId}}` — Resource UUID
+  - `{{timestamp}}` — RFC3339 event timestamp
+  - `{{data.<path>}}` — Any dot-path inside `data` (for example `{{data.slug}}`, `{{data.postType}}`, `{{data.locale}}`, `{{data.status}}`, `{{data.publicUrl}}`)
+  - `{{data}}` — Injects the full `data` JSON object (either unquoted or as a standalone string `"{{data}}"`)
+  - `{{envelope}}` — Injects the entire default OvertCMS JSON envelope object
+- **Signed & replay-safe:** `X-OvertCMS-Signature` is always computed over the **exact rendered body bytes** sent over HTTP. Replaying an older failed or `dead_letter` delivery that was queued with the raw envelope automatically re-renders it through the webhook's current `payloadTemplate`.
+
+<Tabs>
+  <Tab title="GitHub repository_dispatch">
+    ```json
+    {
+      "name": "GitHub Actions Rebuild",
+      "url": "https://api.github.com/repos/acme/site/dispatches",
+      "events": ["entry.published", "entry.unpublished"],
+      "headers": {
+        "Authorization": "Bearer ghp_...",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      },
+      "payloadTemplate": "{\"event_type\":\"overtcms-{{event}}\",\"client_payload\":{\"event\":\"{{event}}\",\"siteId\":\"{{siteId}}\",\"resourceType\":\"{{resourceType}}\",\"resourceId\":\"{{resourceId}}\",\"slug\":\"{{data.slug}}\",\"postType\":\"{{data.postType}}\",\"data\":{{data}}}}"
+    }
+    ```
+  </Tab>
+
+  <Tab title="GitHub workflow_dispatch">
+    ```json
+    {
+      "name": "Trigger Deploy Workflow",
+      "url": "https://api.github.com/repos/acme/site/actions/workflows/deploy.yml/dispatches",
+      "events": ["entry.published"],
+      "headers": {
+        "Authorization": "Bearer ghp_...",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      },
+      "payloadTemplate": "{\"ref\":\"main\",\"inputs\":{\"event\":\"{{event}}\",\"slug\":\"{{data.slug}}\",\"postType\":\"{{data.postType}}\"}}"
+    }
+    ```
+  </Tab>
+
+  <Tab title="Slack / Discord">
+    ```json
+    {
+      "name": "Slack Editorial Alerts",
+      "url": "https://hooks.slack.com/services/T000/B000/XXX",
+      "events": ["entry.published", "entry.unpublished"],
+      "payloadTemplate": "{\"text\":\"OvertCMS *{{event}}* on `{{data.postType}}/{{data.slug}}` ({{data.publicUrl}})\"}"
+    }
+    ```
+    For Discord Incoming Webhooks, use `"content"` instead of `"text"`.
+  </Tab>
+
+  <Tab title="GitLab Pipeline Trigger">
+    ```json
+    {
+      "name": "GitLab Site Rebuild",
+      "url": "https://gitlab.com/api/v4/projects/12345/trigger/pipeline",
+      "events": ["entry.published", "entry.unpublished"],
+      "payloadTemplate": "{\"token\":\"glptt-...\",\"ref\":\"main\",\"variables\":{\"OVERTCMS_EVENT\":\"{{event}}\",\"OVERTCMS_SLUG\":\"{{data.slug}}\"}}"
+    }
+    ```
+  </Tab>
+</Tabs>
+
 ---
 
 ## Outbound Request Headers
@@ -83,8 +158,8 @@ Every webhook delivery sets these HTTP headers:
 
 | Header | Example / Value | Purpose |
 | :--- | :--- | :--- |
-| `Content-Type` | `application/json` | Canonical JSON payload. |
-| `User-Agent` | `OvertCMS-Webhook/1.0` | Identifies OvertCMS Core (CDN purges use `OvertCMS-CDNPurge/1.0`). |
+| `Content-Type` | `application/json` | Default JSON content type (can be overridden via custom `headers` if a receiver requires a custom media type). |
+| `User-Agent` | `OvertCMS-Webhook/1.0` | Default OvertCMS Core identifier (can be overridden via custom `headers`; CDN purges use `OvertCMS-CDNPurge/1.0`). |
 | `X-OvertCMS-Event` | `entry.published` | Event type name. |
 | `X-OvertCMS-Delivery-ID` | `0193a8b5-...` | Unique UUIDv7 delivery ID (use for receiver-side idempotency!). |
 | `X-OvertCMS-Timestamp` | `1764084600` | UTC Unix epoch seconds when the request was signed. |
@@ -95,18 +170,16 @@ Every webhook delivery sets these HTTP headers:
 Webhooks support up to **20 custom HTTP headers** (passed via `headers: { "Authorization": "Bearer ..." }` on `POST` or `PATCH`, or configured in **Webhooks & Logs → Add/Edit Webhook**):
 
 - **Encrypted at rest:** Custom header values are encrypted with AES-256-GCM using `OVERTCMS_SECRET_KEY` (and rotated automatically by `overtcms rotate-secrets`). Plaintext values are never returned on `GET`; responses expose only the configured header names in `headerKeys`.
-- **Reserved headers protected:** `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Content-Type`, `User-Agent`, and any `X-OvertCMS-*` header cannot be overridden.
-- **Partial updates:** Omitting `headers` on `PATCH` keeps existing custom headers intact; passing `"headers": {}` clears them.
+- **Reserved headers protected:** `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, and any `X-OvertCMS-*` header cannot be overridden. `Content-Type` and `User-Agent` may be overridden if required by an upstream API (otherwise OvertCMS defaults to `application/json` and `OvertCMS-Webhook/1.0`).
+- **Partial updates:** Omitting `headers` on `PATCH` keeps existing custom headers intact; passing `"headers": {}` clears them. Omitting `payloadTemplate` on `PATCH` keeps the existing template intact; passing `"payloadTemplate": ""` resets it to the default envelope.
 
 ```json
 {
-  "name": "GitHub Actions Rebuild",
-  "url": "https://api.github.com/repos/acme/site/dispatches",
+  "name": "Vercel Deploy Hook",
+  "url": "https://api.vercel.com/v1/integrations/deploy/prj_.../token",
   "events": ["entry.published", "entry.unpublished"],
   "headers": {
-    "Authorization": "Bearer ghp_...",
-    "Accept": "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28"
+    "X-Custom-Source": "overtcms"
   }
 }
 ```
@@ -117,11 +190,12 @@ Webhooks support up to **20 custom HTTP headers** (passed via `headers: { "Autho
 
 Webhooks are managed on the Admin Plane (requires `site:manage` capability and fresh Step-Up MFA if enrolled):
 
-- `POST /admin-api/v1/sites/{siteSlug}/webhooks` — Creates a webhook (optionally with `headers`) and returns `signingSecret` (`whsec_<64-hex>`) **once**. Both the signing secret and custom headers are encrypted at rest with AES-256-GCM and never returned in plaintext on `GET` (only `headerKeys` are listed).
-- `PATCH /admin-api/v1/sites/{siteSlug}/webhooks/{id}` — Updates `name`, `url`, `events`, `headers` (omit to keep existing, `{}` to clear), `enabled`, or rotates the secret by passing `"rotateSecret": true` (returns the new `signingSecret` once).
+- `POST /admin-api/v1/sites/{siteSlug}/webhooks` — Creates a webhook (optionally with `headers` and `payloadTemplate`) and returns `signingSecret` (`whsec_<64-hex>`) **once**. Both the signing secret and custom headers are encrypted at rest with AES-256-GCM and never returned in plaintext on `GET` (only `headerKeys` are listed).
+- `PATCH /admin-api/v1/sites/{siteSlug}/webhooks/{id}` — Updates `name`, `url`, `events`, `headers` (omit to keep existing, `{}` to clear), `payloadTemplate` (omit to keep existing, `""` to reset to default envelope), `enabled`, or rotates the secret by passing `"rotateSecret": true` (returns the new `signingSecret` once).
+- `POST /admin-api/v1/sites/{siteSlug}/webhooks/{id}/test` — Synchronously sends a signed `webhook.test` delivery using the webhook's current URL, custom headers, and `payloadTemplate` (passes SSRF validation), returning `{ ok, statusCode, durationMs, deliveryId, error, responseSnippet, renderedPayload }`.
 - `DELETE /admin-api/v1/sites/{siteSlug}/webhooks/{id}` — Deletes the webhook and cascades its delivery history.
-- `GET /admin-api/v1/sites/{siteSlug}/webhooks/{id}/deliveries` — Keyset-paginated delivery log filterable by `status` (`pending`, `delivered`, `failed`, `dead_letter`).
-- `POST /admin-api/v1/sites/{siteSlug}/webhooks/{id}/deliveries/{deliveryId}/replay` — Resets a `failed` or `dead_letter` delivery back to `pending` (`attempts: 0`) for immediate redelivery.
+- `GET /admin-api/v1/sites/{siteSlug}/webhooks/{id}/deliveries` — Keyset-paginated delivery log filterable by `status` (`pending`, `delivered`, `failed`, `dead_letter`). Failed attempts include up to 512 bytes of the sanitized upstream HTTP error body inside `lastError` so `401/403/422` misconfigurations are immediately actionable.
+- `POST /admin-api/v1/sites/{siteSlug}/webhooks/{id}/deliveries/{deliveryId}/replay` — Resets a `failed` or `dead_letter` delivery back to `pending` (`attempts: 0`) for immediate redelivery (re-rendering old raw-envelope payloads against the current `payloadTemplate`).
 
 ---
 
