@@ -94,7 +94,9 @@ overtcms schema apply --file=overtcms.schema.json --url=https://cms.example.com 
 
 ### `overtcms codegen` (TypeScript Client Type Generation)
 
-Generate zero-dependency, strict TypeScript interfaces and discriminated union types for every Component and PostType in your site—from an offline schema file, a live OvertCMS server, or a local database.
+Generate zero-dependency, strict TypeScript interfaces (`OvertSchema`, `OvertCollections`, `OvertSingletons`, `OvertComponents`, `OvertPostTypes`) and discriminated union types for every Component and PostType in your site—from an offline schema file, a live OvertCMS server, or a local database.
+
+Files emitted by the Go binary `overtcms codegen` and by the npm CLI `npx overtcms typegen` (from [`@overtcms/sdk`](/delivery/sdk-javascript-typescript)) are **100% contract-identical** and plug directly into `createClient<OvertSchema>()` and `createAgentClient<OvertSchema>()`.
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |

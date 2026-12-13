@@ -1,0 +1,489 @@
+---
+title: "JavaScript & TypeScript SDK (@overtcms/sdk)"
+sidebarTitle: "JavaScript / TypeScript SDK"
+description: "Complete guide to @overtcms/sdk — the official zero-dependency TypeScript/JavaScript SDK and CLI for Node.js, Bun, Edge runtimes, Next.js App Router, and Astro 5."
+---
+
+**`@overtcms/sdk`** is the official, zero-dependency JavaScript & TypeScript SDK and CLI for OvertCMS. Built purely on Web Standards (`fetch`, `URL`, `Headers`, `FormData`, `Blob`, `AbortSignal`, and Web Crypto `crypto.subtle`), it runs identically on **Node.js 18+**, **Bun 1.0+**, **Deno**, **Cloudflare Workers**, **Vercel Edge**, and modern browsers.
+
+It ships as **one flagship package** with tree-shakeable dual **ESM + CJS + TypeScript `.d.ts`** subpath exports—so you never have to coordinate versions across five separate CMS libraries.
+
+```bash
+# npm
+npm install @overtcms/sdk
+
+# Bun
+bun add @overtcms/sdk
+
+# pnpm
+pnpm add @overtcms/sdk
+```
+
+---
+
+## Subpath Exports Overview
+
+| Import Path | Purpose | Runtimes | Optional Peer Dep |
+| :--- | :--- | :--- | :--- |
+| `@overtcms/sdk` | **Delivery API client** (reads, filtering, pagination, trees, expand, singletons, site, redirects, visibility, SEO/AEO feeds, errors, canonical types) | Node, Bun, Edge, Browser | None |
+| `@overtcms/sdk/agent` | **Agent / Write API client** (entries CRUD & lifecycle, `bodyPatches`, batch, smart media upload, schema CRUD, redirects, visibility, preview tokens, idempotency) | Node, Bun, Edge (server) | None |
+| `@overtcms/sdk/webhooks` | Zero-dep **Web Crypto HMAC-SHA-256** verification, strict timestamp replay protection, and typed discriminated union for all 15 canonical events | Node, Bun, Edge | None |
+| `@overtcms/sdk/next` | **Next.js App Router** integration: automatic `next: { tags, revalidate }` cache tagging, 1-line ISR webhook route, Draft Mode preview handlers, metadata/sitemap/redirects helpers | Node, Bun, Edge | `next >= 14` |
+| `@overtcms/sdk/astro` | **Astro 5 Content Layer** `overtcmsLoader()` with incremental digest caching, stale pruning, and rendered HTML/headings | Node, Bun, Cloudflare Pages | `astro >= 5` |
+| `@overtcms/sdk/media` | Media delivery URL builder, focal-point CSS `object-position` helper, `<img>`/`<video>`/`<audio>` prop builders, type guards | Node, Bun, Edge, Browser | None |
+| `@overtcms/sdk/html` | Nested Table of Contents tree builder from `OvertHTMLHeading[]`, projection accessors, XSS-safe JSON-LD serializer, reading time helper | Node, Bun, Edge, Browser | None |
+| `npx overtcms` / `bunx overtcms` | **CLI**: `typegen` (alias `codegen`), `inspect`, and `init` | Node 18+, Bun 1.0+ | None |
+
+---
+
+## End-to-End Type Safety (`typegen` & Go `codegen` Parity)
+
+Generate strict TypeScript interfaces directly from your OvertCMS schema—with **zero Go toolchain required** using `npx overtcms typegen` (or `bunx overtcms typegen`), or using the Go binary (`overtcms codegen`). Both emit the exact same deterministic contract, including `export interface OvertSchema`:
+
+```bash
+# Generate types from a running OvertCMS server (Node or Bun)
+npx overtcms typegen \
+  --url https://cms.example.com \
+  --token "$OVERTCMS_AGENT_KEY" \
+  --out src/overtcms.types.ts
+
+# Or use the Go CLI alias / flags offline against `overtcms schema pull` output
+npx overtcms codegen \
+  --lang=ts \
+  --from-file overtcms.schema.json \
+  --out src/overtcms.types.ts
+
+# CI drift check (exits non-zero if committed types are stale)
+npx overtcms typegen --url https://cms.example.com --out src/overtcms.types.ts --check
+
+# Live watch mode during local development
+npx overtcms typegen --url http://127.0.0.1:8080 --out src/overtcms.types.ts --watch
+```
+
+Pass the generated `OvertSchema` generic to `createClient<OvertSchema>()` or `createAgentClient<OvertSchema>()` for full autocomplete on collection slugs, singleton slugs, and `entry.data` fields:
+
+```ts
+import { createClient } from "@overtcms/sdk";
+import type { OvertSchema } from "./overtcms.types";
+
+export const cms = createClient<OvertSchema>({
+  baseUrl: process.env.OVERTCMS_URL!,
+  apiKey: process.env.OVERTCMS_DELIVERY_KEY, // optional `ocms_...` key if Delivery auth is enabled
+  site: process.env.OVERTCMS_SITE,           // optional multi-site `X-OvertCMS-Site` header
+  defaultLocale: "en",
+  timeoutMs: 15_000,
+  retries: 2,
+});
+```
+
+---
+
+## Delivery API Client (`@overtcms/sdk`)
+
+### Listing Collections, Filtering & Sorting
+
+The `filter` option enforces OvertCMS's exact 5 filter operators (`eq` or direct primitive shorthand, `in`, `contains`, `gte`, `lte`) plus system fields (`locale`, `slug`, `publishedAt`, `createdAt`, `updatedAt`, `_blocks`) and serializes query keys deterministically for stable CDN caching:
+
+```ts
+const { items, nextCursor, hasMore, meta } = await cms.collection("posts").list({
+  locale: "en",
+  filter: {
+    featured: true,                                // shorthand -> filter[featured]=true
+    category: { eq: "engineering" },               // filter[category][eq]=engineering
+    tags: { in: ["typescript", "headless"] },      // filter[tags][in]=typescript,headless
+    title: { contains: "OvertCMS" },               // filter[title][contains]=OvertCMS
+    publishedAt: { gte: "2026-01-01T00:00:00Z" },  // filter[publishedAt][gte]=...
+    _blocks: { contains: "callout" },              // entries containing <cms-block type="callout">
+  },
+  sort: ["-publishedAt", "slug"],
+  expand: ["author", "category"],
+  depth: 2,
+  fields: ["title", "excerpt", "coverImage", "author"],
+  include: ["plainText", "wordCount", "readingTime", "headings"],
+  limit: 20,
+});
+
+console.log(meta.etag, meta.surrogateKeys, meta.cacheStatus);
+```
+
+### Auto-Paginating Async Iterator (`listAll`)
+
+Walk an entire collection using keyset cursor pagination with an explicit `maxPages` safety cap (default `100`):
+
+```ts
+for await (const post of cms.collection("posts").listAll({
+  sort: "-publishedAt",
+  expand: ["author"],
+  maxPages: 50,
+})) {
+  console.log(post.slug, post.data.title);
+}
+```
+
+### Hierarchical Trees (`tree`)
+
+For collections with a self-referencing parent field (documentation, navigation menus, nested categories):
+
+```ts
+const { items: rootPages } = await cms.collection("doc_pages").tree({
+  parent: "root", // or a specific parent entry ID
+  sort: "order",
+  fields: ["title", "slug"],
+});
+```
+
+### Single Entry, Draft Previews & Conditional `304` Requests
+
+```ts
+// Throws OvertCMSNotFoundError on 404
+const { entry, preview, meta } = await cms.collection("posts").get("hello-overtcms", {
+  expand: ["author"],
+  include: ["headings", "readingTime"],
+  previewToken: draftToken, // sends X-Preview-Token header (serves draft_data, preview: true)
+});
+
+// Returns null on 404 instead of throwing
+const maybePost = await cms.collection("posts").getOrNull("missing-slug");
+
+// Conditional ETag validation (returns { notModified: true, meta } on HTTP 304)
+const conditional = await cms.collection("posts").get("hello-overtcms", {
+  ifNoneMatch: meta.etag!,
+});
+if (!conditional.notModified) {
+  console.log(conditional.entry.data.title);
+}
+```
+
+### Singletons, Site Metadata, Redirects & SEO/AEO Discovery Artifacts
+
+```ts
+const { entry: homepage } = await cms.singleton("homepage").get({ expand: ["featuredPosts"] });
+
+const site = await cms.site();               // GET /delivery/v1/site
+const redirects = await cms.redirects();     // GET /delivery/v1/redirects
+const visibility = await cms.visibility();   // GET /delivery/v1/visibility
+const sitemap = await cms.sitemap();         // GET /delivery/v1/sitemap.json
+const sitemapXml = await cms.sitemapXml();   // GET /delivery/v1/sitemap.xml
+const robotsTxt = await cms.robotsTxt();     // GET /delivery/v1/robots.txt
+const rssXml = await cms.rssXml("posts");    // GET /delivery/v1/posts/rss.xml (or site-wide rssXml())
+const llmsTxt = await cms.llmsTxt();         // GET /delivery/v1/llms.txt
+const llmsFull = await cms.llmsFullTxt();    // GET /delivery/v1/llms-full.txt
+const health = await cms.health();           // GET /healthz
+const ready = await cms.ready();             // GET /readyz
+```
+
+---
+
+## Agent & Write API Client (`@overtcms/sdk/agent`)
+
+For server-side migrations, seed scripts, CI/CD publishing pipelines, and programmatic AI workflows:
+
+```ts
+import { createAgentClient } from "@overtcms/sdk/agent";
+import type { OvertSchema } from "./overtcms.types";
+
+const agent = createAgentClient<OvertSchema>({
+  baseUrl: process.env.OVERTCMS_URL!,
+  apiKey: process.env.OVERTCMS_AGENT_KEY!,
+  site: process.env.OVERTCMS_SITE,
+});
+```
+
+### Entries CRUD, Surgical `bodyPatches`, Optimistic Locking & Lifecycle
+
+```ts
+// Create with Idempotency-Key for safe retries
+const created = await agent.collection("posts").create(
+  {
+    slug: "launch-sdk",
+    data: {
+      title: "Introducing @overtcms/sdk",
+      body: "<h2>Overview</h2><p>Initial draft.</p>",
+    },
+    commitMessage: "Create launch post",
+  },
+  { idempotencyKey: "create-launch-sdk-v1" },
+);
+
+// Surgical HTML patch with optimistic locking (expectedVersion / expectedETag)
+const updated = await agent.collection("posts").update(created.id, {
+  expectedVersion: created.version,
+  bodyPatches: {
+    body: [
+      {
+        op: "replace_exact",
+        oldHtml: "<p>Initial draft.</p>",
+        newHtml: "<p>Zero-dependency SDK for Node, Bun, Next.js, and Astro.</p>",
+      },
+      {
+        op: "append_after",
+        anchorHtml: "<h2>Overview</h2>",
+        insertHtml: "<p>Works across every Web Standards runtime.</p>",
+      },
+    ],
+  },
+  commitMessage: "Refine intro copy",
+});
+
+// Lifecycle transitions
+await agent.collection("posts").publish(updated.id, { expectedVersion: updated.version });
+await agent.collection("posts").schedule(updated.id, { publishAt: "2026-06-01T12:00:00Z" });
+await agent.collection("posts").unpublish(updated.id);
+await agent.collection("posts").archive(updated.id);
+await agent.collection("posts").trash(updated.id);
+await agent.collection("posts").restore(updated.id);
+
+// Version history, diffs, restore & preview tokens
+const versions = await agent.collection("posts").versions(updated.id);
+const diff = await agent.collection("posts").diffVersions(updated.id, 1, 2);
+const preview = await agent.collection("posts").createPreviewToken(updated.id, { ttlSeconds: 900 });
+```
+
+### Smart Media Uploads (Multipart + 3-Step Large Upload + Sideload)
+
+`agent.media.upload()` accepts `File`, `Blob`, `Uint8Array`, or `ArrayBuffer` and automatically chooses single-request multipart `POST /agent/v1/media` for small files or upgrades to the 3-step `upload-intent` → `PUT` → `complete` pipeline for large files (never leaking OvertCMS auth headers to external presigned S3/R2 PUT URLs):
+
+```ts
+// Smart upload (auto-switches at threshold, default 4 MiB)
+const uploaded = await agent.media.upload(pngBytes, {
+  filename: "hero.png",
+  contentType: "image/png",
+  alt: "Architecture diagram",
+});
+
+// Sideload from a public remote URL
+const sideloaded = await agent.media.sideload({
+  url: "https://example.com/images/cover.webp",
+  alt: "Cover image",
+});
+```
+
+### Schema, Singletons, Batch, Redirects, Visibility & Operations
+
+```ts
+const schema = await agent.schema.get();
+await agent.schema.createComponent({ slug: "callout", label: "Callout", fields: [...] });
+await agent.schema.createPostType({ slug: "posts", singularName: "Post", pluralName: "Posts", fields: [...] });
+
+await agent.singleton("homepage").update({ data: { headline: "Welcome" } });
+await agent.collection("posts").batch({ atomic: true, operations: [...] }, { idempotencyKey: "batch-1" });
+await agent.redirects.create({ fromPath: "/old-blog", toPath: "/blog", statusCode: 301 });
+await agent.visibility.update({ ... });
+const op = await agent.operations.get("batch-1");
+```
+
+---
+
+## Webhooks Verification (`@overtcms/sdk/webhooks`)
+
+Zero-dependency verification built on Web Crypto (`crypto.subtle`)—matching OvertCMS Core's HMAC-SHA-256 signing over `"<timestamp>.<rawBody>"` with strict ASCII-digit timestamp validation, constant-time comparison, and configurable replay protection:
+
+```ts
+import { verifyWebhookRequest } from "@overtcms/sdk/webhooks";
+
+// Works directly in Next.js Route Handlers, Bun.serve, Cloudflare Workers, Hono, Astro, Remix
+export async function POST(request: Request) {
+  const result = await verifyWebhookRequest(request, {
+    secret: process.env.OVERTCMS_WEBHOOK_SECRET!,
+    maxAgeSeconds: 300, // reject replays older than 5 minutes
+  });
+
+  if (!result.valid) {
+    return new Response(result.reason, { status: 401 });
+  }
+
+  switch (result.event) {
+    case "entry.published":
+    case "entry.unpublished":
+      console.log("Entry changed:", result.payload.data.postType, result.payload.data.slug);
+      break;
+    case "redirect.updated":
+      console.log("Redirect updated:", result.payload.resourceId);
+      break;
+  }
+
+  return Response.json({ ok: true, deliveryId: result.deliveryId });
+}
+```
+
+All **15 canonical OvertCMS webhook events** (`entry.created`, `entry.updated`, `entry.published`, `entry.unpublished`, `entry.scheduled`, `entry.archived`, `entry.trashed`, `entry.purged`, `schema.updated`, `site.updated`, `site.visibility.updated`, `redirect.updated`, `redirect.deleted`, `media.created`, `media.deleted`) are typed as a discriminated union.
+
+---
+
+## Next.js App Router Integration (`@overtcms/sdk/next`)
+
+### 1. Auto-Tagged Client (`createNextClient`)
+
+Automatically attaches deterministic Next.js `next: { tags, revalidate }` metadata aligned with OvertCMS's `Surrogate-Key` taxonomy (`overtcms:site:<site>`, `overtcms:type:<postType>`, `overtcms:slug:<postType>:<slug>`, `overtcms:redirects`, `overtcms:visibility`), and automatically disables caching (`cache: "no-store"`) whenever a `previewToken` is present:
+
+```ts
+// lib/cms.ts
+import { createNextClient } from "@overtcms/sdk/next";
+import type { OvertSchema } from "./overtcms.types";
+
+export const cms = createNextClient<OvertSchema>({
+  baseUrl: process.env.OVERTCMS_URL!,
+  apiKey: process.env.OVERTCMS_DELIVERY_KEY,
+  site: process.env.OVERTCMS_SITE ?? "default",
+  defaultRevalidate: 3600,
+});
+```
+
+### 2. One-Line On-Demand ISR Revalidation Route
+
+```ts
+// app/api/revalidate/route.ts
+import { createRevalidateHandler } from "@overtcms/sdk/next";
+
+export const POST = createRevalidateHandler({
+  secret: process.env.OVERTCMS_WEBHOOK_SECRET!,
+  site: process.env.OVERTCMS_SITE ?? "default",
+  onEvent: async (verified, { revalidatePath }) => {
+    const publicUrl = verified.payload.data?.publicUrl;
+    if (typeof publicUrl === "string" && publicUrl.startsWith("/")) {
+      revalidatePath(publicUrl);
+    }
+  },
+});
+```
+
+### 3. Draft Mode Preview Routes (with Open-Redirect Protection)
+
+```ts
+// app/api/draft/route.ts
+import { createDraftModeHandler } from "@overtcms/sdk/next";
+import { cms } from "@/lib/cms";
+
+// Verifies the preview token live against OvertCMS, sets an HttpOnly SameSite=Lax cookie,
+// enables Next.js draftMode(), and redirects safely to the entry's relative publicUrl.
+export const GET = createDraftModeHandler({ client: cms });
+
+// app/api/draft/disable/route.ts
+import { createDisableDraftModeHandler } from "@overtcms/sdk/next";
+export const GET = createDisableDraftModeHandler();
+```
+
+In Server Components, read the preview token with `getPreviewTokenFromCookies()`:
+
+```ts
+import { getPreviewTokenFromCookies } from "@overtcms/sdk/next";
+import { cms } from "@/lib/cms";
+
+const previewToken = await getPreviewTokenFromCookies();
+const { entry, preview } = await cms.collection("posts").get(slug, { previewToken });
+```
+
+### 4. Metadata, Sitemap & Redirects Helpers
+
+```ts
+// app/blog/[slug]/page.tsx
+import { buildNextMetadata } from "@overtcms/sdk/next";
+export async function generateMetadata({ params }: Props) {
+  const [{ entry }, visibility] = await Promise.all([
+    cms.collection("posts").get((await params).slug),
+    cms.visibility(),
+  ]);
+  return buildNextMetadata(entry, visibility);
+}
+
+// app/sitemap.ts
+import { buildNextSitemap } from "@overtcms/sdk/next";
+export default async function sitemap() {
+  return buildNextSitemap(cms);
+}
+
+// next.config.ts
+import { buildNextRedirects } from "@overtcms/sdk/next";
+export default {
+  async redirects() {
+    return buildNextRedirects(cms);
+  },
+};
+```
+
+---
+
+## Astro 5 Content Layer (`@overtcms/sdk/astro`)
+
+Load any OvertCMS collection or singleton directly into Astro 5's Content Layer with incremental digest caching and automatic stale-entry pruning:
+
+```ts
+// src/content.config.ts
+import { defineCollection } from "astro:content";
+import { overtcmsLoader } from "@overtcms/sdk/astro";
+
+export const collections = {
+  posts: defineCollection({
+    loader: overtcmsLoader({
+      baseUrl: import.meta.env.OVERTCMS_URL,
+      apiKey: import.meta.env.OVERTCMS_DELIVERY_KEY,
+      postType: "posts",
+      expand: ["author"],
+      include: ["headings", "readingTime", "wordCount"],
+      htmlField: "body", // populates Astro entry.rendered.html & headings metadata
+    }),
+  }),
+};
+```
+
+---
+
+## Media & Rich HTML Utilities (`@overtcms/sdk/media` & `@overtcms/sdk/html`)
+
+```ts
+import { mediaUrl, getImageProps, getFocalPointPosition, isExpandedRef } from "@overtcms/sdk/media";
+import { buildTocTree, getProjection, serializeJsonLd, estimateReadingTime } from "@overtcms/sdk/html";
+
+// Turn OvertImageValue into ready-to-render <img> props with focalPoint -> objectPosition
+const imgProps = getImageProps(cms.baseUrl, post.data.coverImage);
+// => { src: "https://.../delivery/v1/media/med_...", alt: "...", style: { objectPosition: "50% 35%" } }
+
+// Build a nested Table of Contents tree from ?include=headings
+const bodyProj = getProjection(post, "body");
+const toc = buildTocTree(bodyProj?.headings ?? []);
+
+// XSS-safe JSON-LD serialization for <script type="application/ld+json">
+const safeJsonLd = serializeJsonLd(visibility.jsonLd);
+```
+
+---
+
+## Error Handling & Retries
+
+Every 4xx/5xx error returned by OvertCMS is parsed into a typed `OvertCMSError` subclass with structured `.status`, `.code`, `.retryable`, `.applied`, and field-level `.issues`:
+
+```ts
+import {
+  OvertCMSError,
+  OvertCMSNotFoundError,
+  OvertCMSValidationError,
+  OvertCMSAuthError,
+  OvertCMSConflictError,
+  OvertCMSRateLimitError,
+} from "@overtcms/sdk";
+
+try {
+  await agent.collection("posts").update(id, { expectedVersion: 1, data: { title: "New" } });
+} catch (err) {
+  if (err instanceof OvertCMSConflictError) {
+    // HTTP 409 optimistic lock conflict — reload and merge
+  } else if (err instanceof OvertCMSValidationError) {
+    // HTTP 400/422 — inspect err.issues for exact field paths & constraints
+    console.error(err.issues);
+  } else if (err instanceof OvertCMSRateLimitError) {
+    // HTTP 429 — inspect err.retryAfterMs
+  }
+}
+```
+
+Retries are strictly safe: only idempotent reads (`GET`/`HEAD`) or writes carrying an explicit `idempotencyKey` are retried on transient failures (`retryable: true`, HTTP `429`/`502`/`503`/`504`, or network errors), using exponential backoff with jitter and honoring `Retry-After`.
+
+---
+
+## CLI Reference (`npx overtcms` / `bunx overtcms`)
+
+| Command | Description |
+| :--- | :--- |
+| `overtcms typegen` *(alias: `codegen`)* | Generate strict TypeScript interfaces (`OvertSchema`, `OvertCollections`, `OvertSingletons`, `OvertComponents`, `OvertEntry`) from a live server (`--url` + `--token`/`--api-key`) or offline file (`--file`/`--from-file`, including `overtcms schema pull` files). Supports `--lang=ts`, `--out`, `--include-instructions`, `--check`, and `--watch`. |
+| `overtcms inspect` | Print health status, site locales/baseUrl, schema version/fingerprint, and all collections, singletons, and components (supports `--json`). |
+| `overtcms init` | Auto-detect your framework (`next`, `astro`, `sveltekit`, `remix`, `vite`, `bun`, `node`) and scaffold a starter client module + `.env.example`. |

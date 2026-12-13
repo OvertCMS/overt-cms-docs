@@ -9,7 +9,7 @@ Your public website, mobile app, or static site generator (Next.js, Astro, Remix
 The Delivery API is **strictly read-only** and only returns **published** content—drafts, AI instructions, user records, and internal admin settings are never exposed.
 
 <Info>
-  **No official npm SDK required:** OvertCMS does not publish a separate JavaScript/TypeScript SDK package—every API speaks plain JSON over standard `fetch` (and works in Node, Bun, Deno, Cloudflare Workers, and browsers with zero client dependencies). For end-to-end TypeScript types matching your exact content models, run [`overtcms codegen`](/cli-and-portability#overtcms-codegen).
+  **Official SDK or plain `fetch` — your choice:** Install the zero-dependency [**`@overtcms/sdk`**](/delivery/sdk-javascript-typescript) (`npm install @overtcms/sdk` / `bun add @overtcms/sdk`) for a strongly typed Delivery & Agent client, Next.js App Router ISR/Draft Mode helpers, Astro 5 Content Layer loader, Web Crypto webhook verification, and `npx overtcms typegen`. Every endpoint also speaks plain JSON over standard `fetch` if you prefer raw HTTP calls.
 </Info>
 
 ---

@@ -60,6 +60,7 @@
             "group": "Client Delivery",
             "pages": [
               "delivery/fetching-content",
+              "delivery/sdk-javascript-typescript",
               "delivery/visibility-seo-and-aeo",
               "operations/webhooks-and-outbox"
             ]
