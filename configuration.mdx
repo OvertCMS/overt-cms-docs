@@ -54,9 +54,9 @@ OvertCMS Core can run all enabled HTTP planes on a single shared listener (`OVER
 | `OVERTCMS_LOG_LEVEL` | `--log-level` | `info` | Structured `slog` level: `debug`, `info`, `warn`, or `error`. |
 | `OVERTCMS_LOG_FORMAT` | `--log-format` | `json` | Log encoder format: `json` or `text`. |
 
-## Default Site Bootstrap
+## Default Site Bootstrap & Multi-Site
 
-On startup, `overtcms serve` idempotently ensures the default organization (`default`) and default site exist. These values apply when bootstrapping a fresh database:
+On startup, `overtcms serve` idempotently ensures the default organization (`default`) and default site exist. Additional sites can be created inside the same Core engine via the Admin UI or Admin API (`POST /admin-api/v1/sites`). These values apply when bootstrapping a fresh database or capping site count:
 
 | Environment Variable | CLI Flag | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -65,6 +65,7 @@ On startup, `overtcms serve` idempotently ensures the default organization (`def
 | `OVERTCMS_DEFAULT_SITE_BASE_URL` | `--default-site-base-url` | `""` | Optional canonical site base URL (`http://` or `https://`, no whitespace) used to compute `publicUrl` from `urlTemplate`. |
 | `OVERTCMS_DEFAULT_SITE_TIMEZONE` | `--default-site-timezone` | `UTC` | Valid IANA timezone identifier (for example, `America/New_York`, `Europe/Berlin`). |
 | `OVERTCMS_DEFAULT_BLUEPRINT` | `--default-blueprint` | `""` | Optional starter schema blueprint installed automatically on fresh default-site bootstrap: `blank` (empty), `editorial-blog` (authors, posts, callouts, site settings), `docs-hub`, or `company-marketing`. Ignored once the site already exists. |
+| `OVERTCMS_MAX_SITES` | `--max-sites` | `0` (unlimited) | Optional maximum number of active sites allowed in this Core instance (`0` disables the cap). |
 
 ## Media Storage & S3 / R2
 
