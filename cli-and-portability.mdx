@@ -174,6 +174,7 @@ Both `export` and `import` accept all standard [Configuration](/configuration) f
 | Flag | Commands | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--site` | `export`, `import` | `OVERTCMS_DEFAULT_SITE_SLUG` (`default`) | Target site slug to export from or import into. |
+| `--all-sites` | `export`, `import` | `false` | Export every site in the instance into one concatenated multi-site NDJSON archive (single-site instances produce identical single-site NDJSON). `overtcms import` automatically detects multi-site archives and creates any missing sites on restore. |
 | `--out` | `export` | stdout (`-`) | Output file path. When writing to a file, logs go to stderr and the JSON `ExportSummary` prints to stdout. |
 | `--in` | `import` | stdin (`-`) | Input NDJSON file path. |
 | `--dry-run` | `import` | `false` | Validate the entire archive against the target site and print `ImportSummary` without performing any database writes. Exits non-zero if validation errors are found. |
@@ -201,10 +202,10 @@ overtcms export \
 }
 ```
 
-Or stream directly to stdout for piping or compression:
+Or stream directly to stdout for piping or compression (add `--all-sites` to back up every site in a multi-site instance in one pass):
 
 ```bash
-overtcms export --site=default | gzip > backup-default.ndjson.gz
+overtcms export --all-sites | gzip > backup-all-sites.ndjson.gz
 ```
 
 Exports use keyset cursor pagination internally (never SQL `OFFSET`), streaming up to 10,000 pages per resource type in deterministic order.
