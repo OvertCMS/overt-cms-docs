@@ -91,7 +91,7 @@ Multi-value HTML checkboxes using the `[]` suffix (such as `topics[]`) are autom
     );
 
     const payload = await res.json();
-    // 201 Created: { id, formSlug, status: "accepted", message, redirectUrl?, duplicate? }
+    // 201 Created: { submission: { id, formSlug, createdAt }, message, duplicate, redirectUrl? }
     ```
   </Tab>
 
@@ -134,7 +134,7 @@ You never need to define fields before collecting submissions. When you do add e
 
 - `key`: Alphanumeric key (letters, numbers, `_`, `-`, `.`)
 - `label`: Human-readable column header
-- `type`: `text`, `email`, `url`, `tel`, `number`, `boolean`, `date`, `select`, `multi_select`, or `json`
+- `type`: `text`, `textarea`, `email`, `url`, `tel`, `number`, `boolean`, `date`, `select`, `multi_select`, or `json`
 - `required`: Enforce presence on submission (`boolean` required fields also require a truthy value, which is useful for consent checkboxes)
 - `hidden`: Mark internal tracking fields (such as UTM parameters) for UI display hints
 - `options`: Allowed option values for `select` and `multi_select`
@@ -172,7 +172,7 @@ To receive plain-text email alerts on new non-spam submissions, add up to 10 rec
 All form buckets and submissions can be managed through the **Admin API** (`/admin-api/v1/sites/{siteSlug}/forms...`), the **Agent API** (`/agent/v1/forms...`), and the native MCP tool **`cms_manage_forms`**:
 
 - **Keyset-paginated inbox:** Filter by `status` (`new`, `read`, `archived`, `spam`), `starred`, date range (`from` / `to`), and full-text search (`q`). Every page also returns inbox counts and `discoveredKeys` across stored submissions.
-- **Single & bulk moderation:** Update status, star/unstar, add internal reviewer `notes`, or bulk-update up to 200 submission IDs at once (`mark_read`, `mark_unread`, `archive`, `mark_spam`, `delete`).
+- **Single & bulk moderation:** Update status, star/unstar, add internal reviewer `notes`, or bulk-update up to 200 submission IDs at once (`mark_read`, `mark_new`, `archive`, `mark_spam`, `delete`).
 - **Streaming exports:** Export filtered submissions via `GET /admin-api/v1/sites/{siteSlug}/forms/{idOrSlug}/submissions/export?format=csv|json|ndjson`. CSV headers include declared fields first followed by all discovered keys across the filtered set, and every cell and header is neutralized against spreadsheet formula injection.
-- **Scoped API keys:** Forms use granular scopes (`forms:read`, `forms:write`, `forms:submit`, `form_submissions:read`, `form_submissions:write`). Standard `agent_publisher` keys can inspect forms and submit via `forms:submit`, while reading or moderating PII submissions requires explicit `form_submissions:*` scopes (included in `schema_admin`).
+- **Scoped API keys:** Forms use granular scopes (`forms:read`, `forms:write`, `forms:submit`, `form_submissions:read`). Standard `agent_publisher` keys can inspect forms and submit via `forms:submit`, while reading PII submissions requires `form_submissions:read` (included in `schema_admin`). Submission moderation and export remain Admin Plane operations (`form_submission:manage` capability).
 - **Backup & portability:** `overtcms export` and `overtcms import` include all form definitions and submissions in portable NDJSON bundles (CAPTCHA secrets are never exported in plaintext).
