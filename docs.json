@@ -61,6 +61,7 @@
             "pages": [
               "delivery/fetching-content",
               "delivery/sdk-javascript-typescript",
+              "delivery/headless-forms",
               "delivery/visibility-seo-and-aeo",
               "operations/webhooks-and-outbox"
             ]

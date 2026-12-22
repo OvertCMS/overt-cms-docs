@@ -1,0 +1,178 @@
+---
+title: "Headless Forms"
+sidebarTitle: "Headless Forms"
+description: "Collect submissions from any website, static HTML page, or app using schemaless form endpoints with built-in anti-spam, idempotency, rate limits, webhooks, and streaming exports."
+---
+
+OvertCMS Core includes a built-in **Headless Forms** engine starting in `v0.4.0`. Instead of forcing you to rebuild your UI inside a form builder, OvertCMS gives each form a lightweight storage bucket identified by a slug (for example `contact`, `waitlist`, `demo-request`, or `rsvp`). Your site owns the markup, layout, multi-step UX, and conditional logic, while OvertCMS handles ingestion, anti-spam, storage, inbox triage, webhooks, notifications, and exports.
+
+<Info>
+  **Schemaless by default, typed when you want it:** Create a form with just a `slug` and `name` and start posting arbitrary flat JSON or HTML form fields immediately. Add optional `fields` hints whenever you want required-field checks, type validation, ordered CSV columns, or `strictFields` allowlisting.
+</Info>
+
+## Public Endpoints
+
+Forms are exposed directly on the **Delivery Plane** so static sites and browsers can post without a backend proxy:
+
+| Goal | Endpoint |
+| :--- | :--- |
+| Fetch public form metadata & anti-spam `submitToken` | `GET /delivery/v1/forms/{slug}` |
+| Submit a form (JSON, URL-encoded HTML, or multipart) | `POST /delivery/v1/forms/{slug}/submissions` |
+| CORS preflight | `OPTIONS /delivery/v1/forms/{slug}/submissions` |
+
+Pass `?site=<slug>` or `X-OvertCMS-Site: <slug>` for non-default sites on multi-site deployments.
+
+Public form endpoints remain open even when `OVERTCMS_DELIVERY_REQUIRE_API_KEY=true` is set for content reads. To lock a specific form to server-side callers only, enable `settings.requireApiKey: true` on that form.
+
+## Submitting from Any Frontend
+
+Every form endpoint accepts three standard content types up to a **64 KiB** body cap:
+
+- `application/json`
+- `application/x-www-form-urlencoded` (standard HTML `<form>`)
+- `multipart/form-data` (non-file form fields; use the Media pipeline for binary file uploads)
+
+Multi-value HTML checkboxes using the `[]` suffix (such as `topics[]`) are automatically normalized into string arrays under `topics`.
+
+<Tabs>
+  <Tab title="Zero-JS HTML Form">
+    Point any static HTML form straight at `/delivery/v1/forms/{slug}/submissions`. When the browser sends `Accept: text/html` and `settings.redirectUrl` is configured, OvertCMS responds with **`303 See Other`** to the resolved redirect URL (relative paths like `/thank-you` resolve against the site's `baseUrl`):
+
+    ```html
+    <form
+      action="https://cms.example.com/delivery/v1/forms/contact/submissions"
+      method="POST"
+    >
+      <label>
+        Name
+        <input type="text" name="name" required />
+      </label>
+      <label>
+        Email
+        <input type="email" name="email" required />
+      </label>
+      <label>
+        Message
+        <textarea name="message" required></textarea>
+      </label>
+
+      <!-- Hidden honeypot field (default name: _gotcha) -->
+      <input type="text" name="_gotcha" style="display:none" tabindex="-1" autocomplete="off" />
+
+      <button type="submit">Send Message</button>
+    </form>
+    ```
+  </Tab>
+
+  <Tab title="JavaScript / Fetch (JSON)">
+    ```ts
+    // Optional: fetch public metadata + stateless HMAC submitToken for minSubmitMs checks
+    const metaRes = await fetch("https://cms.example.com/delivery/v1/forms/contact");
+    const { form } = await metaRes.json();
+
+    const res = await fetch(
+      "https://cms.example.com/delivery/v1/forms/contact/submissions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          name: "Ada Lovelace",
+          email: "ada@example.com",
+          topics: ["enterprise", "self-hosting"],
+          _token: form.submitToken,
+          _pageUrl: window.location.href,
+          _locale: navigator.language,
+          _gotcha: "",
+        }),
+      }
+    );
+
+    const payload = await res.json();
+    // 201 Created: { id, formSlug, status: "accepted", message, redirectUrl?, duplicate? }
+    ```
+  </Tab>
+
+  <Tab title="Server-Side Proxy (requireApiKey)">
+    When `settings.requireApiKey` is `true`, authenticate with a same-site API key that includes the `forms:submit` scope (`agent_publisher`, `schema_admin`, or a custom key). Forward the end visitor's IP in `X-OvertCMS-Visitor-IP` so per-visitor rate limiting and anti-abuse tracking stay accurate behind your server:
+
+    ```ts
+    const res = await fetch(
+      "https://cms.example.com/delivery/v1/forms/enterprise-leads/submissions",
+      {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${process.env.OVERTCMS_FORMS_KEY}`,
+          "Content-Type": "application/json",
+          "X-OvertCMS-Visitor-IP": visitorIp,
+          "Idempotency-Key": requestId,
+        },
+        body: JSON.stringify(formData),
+      }
+    );
+    ```
+  </Tab>
+</Tabs>
+
+## Reserved Control Fields
+
+Control fields are stripped from stored `submission.data` and recorded in `submission.meta` or evaluated by the anti-spam pipeline:
+
+| Field | Purpose |
+| :--- | :--- |
+| `_gotcha` (or custom `settings.honeypotField`) | Honeypot trap. If non-empty, the submission returns a silent `201` to avoid tipping off bots and is saved as `status: "spam"` (`spamReason: "honeypot"`). |
+| `_token` / `_submitToken` | Stateless HMAC-signed timestamp token issued by `GET /delivery/v1/forms/{slug}` for `minSubmitMs` time-trap checks. |
+| `_captchaToken`, `cf-turnstile-response`, `h-captcha-response` | CAPTCHA verification token when `captchaProvider` is `"turnstile"` or `"hcaptcha"`. |
+| `_pageUrl` / `_page_url` | Page URL where the visitor submitted the form (stored in `meta.pageUrl`). |
+| `_locale` | Visitor locale string (stored in `meta.locale`). |
+
+## Optional Field Hints & Strict Mode
+
+You never need to define fields before collecting submissions. When you do add entries to `fields[]`, each field hint supports:
+
+- `key`: Alphanumeric key (letters, numbers, `_`, `-`, `.`)
+- `label`: Human-readable column header
+- `type`: `text`, `email`, `url`, `tel`, `number`, `boolean`, `date`, `select`, `multi_select`, or `json`
+- `required`: Enforce presence on submission (`boolean` required fields also require a truthy value, which is useful for consent checkboxes)
+- `hidden`: Mark internal tracking fields (such as UTM parameters) for UI display hints
+- `options`: Allowed option values for `select` and `multi_select`
+
+Setting `settings.strictFields: true` strips any undeclared keys after validation. Leave it `false` (the default) to store arbitrary extra keys alongside declared fields so marketing UTM tags or new frontend inputs are never silently dropped.
+
+## Built-In Anti-Spam, Rate Limits & Reliability
+
+Every form bucket supports layered abuse protection out of the box:
+
+- **Honeypot trap (`honeypotField`, default `_gotcha`):** Flags filled honeypots as `spam` without firing webhooks or notification emails.
+- **Time-trap (`minSubmitMs`, 0 to 60,000 ms):** Verifies the signed `submitToken` from `GET /delivery/v1/forms/{slug}`. Submissions without a valid token or faster than `minSubmitMs` are flagged `spam` (`missing_token`, `invalid_token`, or `too_fast`). Tokens remain valid across `OVERTCMS_SECRET_KEY` rotation via `OVERTCMS_PREVIOUS_SECRET_KEY`.
+- **CAPTCHA (`captchaProvider`: `"turnstile"` or `"hcaptcha"`):** Secrets are encrypted at rest with the core key and automatically re-encrypted by `overtcms rotate-secrets`. Field validation runs before CAPTCHA verification so typos do not burn single-use tokens. If a provider is enabled without a secret, the form fails closed with `503 captcha_not_configured`.
+- **Per-form & per-key rate limiting:** `settings.rateLimitPerMinute` (default `10`, max `600`) throttles per IPv4 address or IPv6 `/64` prefix, returning `429` with a `Retry-After` header. When a site API key is presented, both the key's RPM limit and applicable form limits are enforced.
+- **CORS origin allowlist (`allowedOrigins`):** Restrict browser submissions to explicit `http(s)://host` origins (default `:80` and `:443` ports are normalized automatically). Always sends `Vary: Origin`.
+- **Atomic submission cap (`maxSubmissions`):** Enforces a hard upper bound on non-spam submissions inside a database transaction (ideal for waitlists, giveaways, and event RSVPs).
+- **Safe retries (`Idempotency-Key`):** Retrying with the same `Idempotency-Key` and identical payload returns `200` with `duplicate: true`, even if the client's IP changed or `strictFields` stripped extra fields. Reusing a key with a different payload returns `409 idempotency_key_conflict`. Initial spam-flagged attempts do not reserve the key, so retrying with a valid token saves the real submission.
+- **Short double-click deduplication:** Identical non-spam payloads from the same IP within 10 seconds return `duplicate: true` cleanly.
+
+## Webhooks & Email Notifications
+
+Form events flow through the same transactional outbox as content mutations:
+
+- `form.created`, `form.updated`, `form.deleted`: Emitted when form definitions change.
+- `form.submitted`: Emitted atomically with every **non-spam** submission, containing `formId`, `formSlug`, `formName`, `submissionId`, `data`, `meta`, and `createdAt`. It intentionally attaches zero cache surrogate keys so public visitor traffic never purges your site's Delivery CDN cache.
+
+<Warning>
+  **Wildcard webhook note:** Existing webhooks subscribed to `["*"]` will start receiving `form.*` events (including `form.submitted` payloads). If a webhook triggers a full static site rebuild, scope its `events` list to content events such as `["entry.published", "entry.unpublished"]` so visitor form submissions do not trigger unnecessary builds.
+</Warning>
+
+To receive plain-text email alerts on new non-spam submissions, add up to 10 recipients to `settings.notifyEmails` (requires verified SMTP configured in Admin).
+
+## Inbox Triage, Exports, APIs & Portability
+
+All form buckets and submissions can be managed through the **Admin API** (`/admin-api/v1/sites/{siteSlug}/forms...`), the **Agent API** (`/agent/v1/forms...`), and the native MCP tool **`cms_manage_forms`**:
+
+- **Keyset-paginated inbox:** Filter by `status` (`new`, `read`, `archived`, `spam`), `starred`, date range (`from` / `to`), and full-text search (`q`). Every page also returns inbox counts and `discoveredKeys` across stored submissions.
+- **Single & bulk moderation:** Update status, star/unstar, add internal reviewer `notes`, or bulk-update up to 200 submission IDs at once (`mark_read`, `mark_unread`, `archive`, `mark_spam`, `delete`).
+- **Streaming exports:** Export filtered submissions via `GET /admin-api/v1/sites/{siteSlug}/forms/{idOrSlug}/submissions/export?format=csv|json|ndjson`. CSV headers include declared fields first followed by all discovered keys across the filtered set, and every cell and header is neutralized against spreadsheet formula injection.
+- **Scoped API keys:** Forms use granular scopes (`forms:read`, `forms:write`, `forms:submit`, `form_submissions:read`, `form_submissions:write`). Standard `agent_publisher` keys can inspect forms and submit via `forms:submit`, while reading or moderating PII submissions requires explicit `form_submissions:*` scopes (included in `schema_admin`).
+- **Backup & portability:** `overtcms export` and `overtcms import` include all form definitions and submissions in portable NDJSON bundles (CAPTCHA secrets are never exported in plaintext).

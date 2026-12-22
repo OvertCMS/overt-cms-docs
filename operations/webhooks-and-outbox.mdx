@@ -33,7 +33,7 @@ flowchart LR
 
 ## Supported Webhook Events
 
-Subscribe a webhook to `["*"]` (all events) or any subset of the **15 canonical domain events**:
+Subscribe a webhook to `["*"]` (all events) or any subset of the **19 canonical domain events**:
 
 | Event Name | Trigger |
 | :--- | :--- |
@@ -52,6 +52,14 @@ Subscribe a webhook to `["*"]` (all events) or any subset of the **15 canonical 
 | `redirect.deleted` | A site HTTP redirect rule is deleted. |
 | `media.created` | A media asset finishes uploading, sideloading, or completing an upload intent. |
 | `media.deleted` | A media asset is deleted. |
+| `form.created` | A headless form bucket is created. |
+| `form.updated` | A headless form's fields, status, or settings are updated. |
+| `form.deleted` | A headless form bucket is deleted. |
+| `form.submitted` | A non-spam public or server-proxied form submission is saved (attaches zero cache surrogate keys so visitor submissions never purge site CDN cache). |
+
+<Note>
+  **Wildcard (`["*"]`) subscribers:** Starting in `v0.4.0`, webhooks subscribed to `["*"]` also receive `form.created`, `form.updated`, `form.deleted`, and `form.submitted` (including submission payloads). Scope deploy hooks to explicit content events like `["entry.published", "entry.unpublished"]` so visitor form traffic does not trigger site rebuilds.
+</Note>
 
 ### Payload Envelope (Default)
 
@@ -85,7 +93,7 @@ Set an optional **`payloadTemplate`** (valid JSON object or array, up to 32 KB) 
 - **Supported placeholders:**
   - `{{event}}` — Event name (for example `entry.published` or `webhook.test`)
   - `{{siteId}}` — Site UUID
-  - `{{resourceType}}` — Resource type (`entry`, `schema`, `media`, `redirect`, `site`)
+  - `{{resourceType}}` — Resource type (`entry`, `schema`, `media`, `redirect`, `site`, `form`, `form_submission`)
   - `{{resourceId}}` — Resource UUID
   - `{{timestamp}}` — RFC3339 event timestamp
   - `{{data.<path>}}` — Any dot-path inside `data` (for example `{{data.slug}}`, `{{data.postType}}`, `{{data.locale}}`, `{{data.status}}`, `{{data.publicUrl}}`)

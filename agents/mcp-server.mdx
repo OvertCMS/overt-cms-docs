@@ -1,7 +1,7 @@
 ---
 title: "Connect via MCP"
 sidebarTitle: "Connect via MCP"
-description: "Complete Streamable HTTP JSON-RPC 2.0 specification, client configuration snippets, and full tool reference for all 14 native OvertCMS MCP tools on POST /mcp."
+description: "Complete Streamable HTTP JSON-RPC 2.0 specification, client configuration snippets, and full tool reference for all 15 native OvertCMS MCP tools on POST /mcp."
 ---
 
 OvertCMS Core ships a **native Streamable HTTP Model Context Protocol (MCP) server** directly on the Agent Plane at `POST /mcp`—no sidecar adapter, proxy, or Node.js bridge required.
@@ -27,8 +27,8 @@ OvertCMS Core ships a **native Streamable HTTP Model Context Protocol (MCP) serv
 | `initialize` | Returns `protocolVersion` (`"2025-03-26"`), `capabilities: { "tools": {} }`, and `serverInfo`. |
 | `notifications/initialized` | Standard client handshake notification. If `"id"` is absent, returns **`202 Accepted`** with an empty body; if `"id"` is present, returns `{}`. |
 | `ping` | Returns `{}`. |
-| `tools/list` | Returns the tool catalog for the caller's API key. **`cms_manage_schema` is hidden without `schema:write`, and `cms_manage_site`, `cms_manage_visibility`, and `cms_manage_redirects` are hidden without `site:write`.** |
-| `tools/call` | Executes one of the 14 tools with strict unknown-field argument decoding and exact JSON number preservation. |
+| `tools/list` | Returns the tool catalog for the caller's API key. **`cms_manage_schema` is hidden without `schema:write`, `cms_manage_site`, `cms_manage_visibility`, and `cms_manage_redirects` are hidden without `site:write`, and `cms_manage_forms` is hidden without `forms:write`.** |
+| `tools/call` | Executes one of the 15 tools with strict unknown-field argument decoding and exact JSON number preservation. |
 
 ### Case-Sensitive `"id"` & Notification Rules
 
@@ -97,7 +97,7 @@ curl -s -X POST https://cms.example.dev/mcp \
 
 ---
 
-## Complete Reference: All 14 Native MCP Tools
+## Complete Reference: All 15 Native MCP Tools
 
 ### Tool Summary Matrix
 
@@ -117,6 +117,7 @@ curl -s -X POST https://cms.example.dev/mcp \
 | 12 | `cms_manage_site` | **`site:write`** (`schema_admin` preset) | Yes (`idempotencyKey`) | Read or update site name, `baseUrl`, `timezone`, `locales`, and editorial AI `instruction` (hidden without scope) |
 | 13 | `cms_manage_visibility` | **`site:write`** (`schema_admin` preset) | Yes (`idempotencyKey`) | Read, update, or preview SEO/AEO visibility (`robots.txt`, `sitemap.xml`, RSS, `llms.txt`, `llms-full.txt`, AI crawlers, OG/logo assets, JSON-LD) |
 | 14 | `cms_manage_redirects` | **`site:write`** (`schema_admin` preset) | Yes (`idempotencyKey`) | List, create/upsert, or delete HTTP redirect rules (`301`/`302`/`307`/`308`) |
+| 15 | `cms_manage_forms` | **`forms:write`** (`schema_admin` preset; `form_submissions:read` for `list_submissions`) | Yes (`idempotencyKey`) | List, inspect, create, update, or delete headless form endpoints and read stored submissions |
 
 ---
 
@@ -433,4 +434,12 @@ Reads (`action: "get"`), updates (`action: "update"`), or previews (`action: "pr
 Lists (`action: "list"`), creates/upserts (`action: "create"`), or deletes (`action: "delete"`) HTTP redirect rules (`301`, `302`, `307`, `308`).
 
 - **Required scope:** `site:write` (hidden from `tools/list` without scope; requires unrestricted `allowedPostTypes`)
+- **Idempotency:** Supported via `idempotencyKey`.
+
+### 15. `cms_manage_forms`
+
+Lists (`action: "list"`), inspects (`action: "get"`), creates (`action: "create"`), updates (`action: "update"`), or deletes (`action: "delete"`) headless form buckets (`POST /delivery/v1/forms/{slug}/submissions`), and queries stored submissions (`action: "list_submissions"`).
+
+- **Required scope:** `forms:write` (hidden from `tools/list` without scope; `list_submissions` also requires `form_submissions:read`)
+- **Settings updates:** `settings` on `update` applies a partial patch so unspecified anti-spam or rate-limit settings are preserved. Optimistic locking is supported via `expectedVersion`.
 - **Idempotency:** Supported via `idempotencyKey`.
