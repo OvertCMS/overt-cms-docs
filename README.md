@@ -34,7 +34,7 @@
 - **`concepts/`** — Architecture, schema evolution, entries & lifecycle, canonical rich HTML5 + `<cms-block>`, references & trees, real-time collaboration, and media pipeline.
 - **`fields/`** — Reference for all 19 canonical OvertCMS field types.
 - **`delivery/`** — Fetching published content, previews, and built-in SEO & AEO visibility (`/robots.txt`, `/sitemap.xml`, `/rss.xml`, `/llms.txt`, `/llms-full.txt`).
-- **`agents/`** — Connecting AI agents via Streamable HTTP `/mcp` (14 native tools), discovery documents, system prompts, batches, and idempotency.
+- **`agents/`** — Connecting AI agents via Streamable HTTP `/mcp` (15 native tools), discovery documents, system prompts, batches, and idempotency.
 - **`self-hosting/`, `configuration.mdx`, `cli-and-portability.mdx`** — Environment variables, CLI flags, Cloudflare R2 / S3 storage, SMTP setup, schema GitOps (`schema pull/diff/apply`), TypeScript `codegen`, and portable NDJSON export/import.
 - **`security/` & `operations/`** — Auth, 2FA/Passkeys, OIDC SSO, 5-role RBAC, scoped API keys, kill switch, webhooks, caching/Redis scaling, and audit logs.
 - **`api-reference/` & `openapi/`** — OpenAPI 3.1 specifications for the Delivery, Agent, and Admin planes.
